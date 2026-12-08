@@ -72,5 +72,19 @@ void main() {
       expect(controller.isPaused, isFalse);
       expect(controller.status, BoothStatus.waitingForFace);
     });
+
+    test('updateConfig updates countdown duration and grace period live', () {
+      final controller = CountdownController();
+      addTearDown(controller.dispose);
+
+      controller.updateConfig(
+        durationSeconds: 3,
+        missGracePeriod: const Duration(milliseconds: 900),
+      );
+
+      expect(controller.durationSeconds, 3);
+      expect(controller.secondsRemaining, 3);
+      expect(controller.missGracePeriod, const Duration(milliseconds: 900));
+    });
   });
 }

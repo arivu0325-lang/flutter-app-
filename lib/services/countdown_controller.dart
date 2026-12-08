@@ -22,19 +22,27 @@ enum BoothStatus {
 /// misses the face, preventing jittery resets during normal movement.
 class CountdownController extends ChangeNotifier {
   CountdownController({
-    this.durationSeconds = 5,
-    this.missGracePeriod = const Duration(milliseconds: 600),
+    int durationSeconds = 5,
+    Duration missGracePeriod = const Duration(milliseconds: 600),
     this.onCountdownComplete,
-  }) : _secondsRemaining = durationSeconds;
+    this.onStatusChanged,
+  })  : _durationSeconds = durationSeconds,
+        _missGracePeriod = missGracePeriod,
+        _secondsRemaining = durationSeconds;
 
   /// Total countdown duration in seconds (defaults to 5).
-  final int durationSeconds;
+  int _durationSeconds;
+  int get durationSeconds => _durationSeconds;
 
   /// How long a face can briefly disappear before resetting the countdown.
-  final Duration missGracePeriod;
+  Duration _missGracePeriod;
+  Duration get missGracePeriod => _missGracePeriod;
 
   /// Invoked once when the countdown reaches 0.
   final VoidCallback? onCountdownComplete;
+
+  /// Optional observer invoked whenever [status] transitions.
+  final void Function(BoothStatus previous, BoothStatus next)? onStatusChanged;
 
   BoothStatus _status = BoothStatus.waitingForFace;
   int _secondsRemaining;
@@ -45,6 +53,35 @@ class CountdownController extends ChangeNotifier {
   int get secondsRemaining => _secondsRemaining;
   bool get isCountingDown => _status == BoothStatus.countingDown;
   bool get isPaused => _status == BoothStatus.paused;
+
+  /// Updates timing parameters from Admin settings without recreating the controller.
+  void updateConfig({
+    int? durationSeconds,
+    Duration? missGracePeriod,
+  }) {
+    var changed = false;
+    if (durationSeconds != null && durationSeconds != _durationSeconds) {
+      _durationSeconds = durationSeconds.clamp(1, 15);
+      if (_status == BoothStatus.waitingForFace || _status == BoothStatus.paused) {
+        _secondsRemaining = _durationSeconds;
+      }
+      changed = true;
+    }
+    if (missGracePeriod != null && missGracePeriod != _missGracePeriod) {
+      _missGracePeriod = missGracePeriod;
+      changed = true;
+    }
+    if (changed) {
+      notifyListeners();
+    }
+  }
+
+  void _setStatus(BoothStatus next) {
+    final previous = _status;
+    if (previous == next) return;
+    _status = next;
+    onStatusChanged?.call(previous, next);
+  }
 
   /// Updates the controller with the latest frame's face detection outcome.
   void onFaceDetectionResult(bool hasFace, {DateTime? now}) {
@@ -65,7 +102,7 @@ class CountdownController extends ChangeNotifier {
     // No face in this frame: only reset if we've exceeded the grace period.
     if (_status == BoothStatus.countingDown) {
       final lastSeen = _lastFaceSeenAt;
-      if (lastSeen == null || currentTime.difference(lastSeen) >= missGracePeriod) {
+      if (lastSeen == null || currentTime.difference(lastSeen) >= _missGracePeriod) {
         _resetToWaiting();
       }
     }
@@ -73,8 +110,8 @@ class CountdownController extends ChangeNotifier {
 
   void _startCountdown() {
     _tickTimer?.cancel();
-    _status = BoothStatus.countingDown;
-    _secondsRemaining = durationSeconds;
+    _setStatus(BoothStatus.countingDown);
+    _secondsRemaining = _durationSeconds;
     notifyListeners();
 
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -88,7 +125,7 @@ class CountdownController extends ChangeNotifier {
         notifyListeners();
       } else {
         _secondsRemaining = 0;
-        _status = BoothStatus.capturing;
+        _setStatus(BoothStatus.capturing);
         timer.cancel();
         notifyListeners();
         onCountdownComplete?.call();
@@ -99,8 +136,8 @@ class CountdownController extends ChangeNotifier {
   void _resetToWaiting() {
     _tickTimer?.cancel();
     _tickTimer = null;
-    _status = BoothStatus.waitingForFace;
-    _secondsRemaining = durationSeconds;
+    _setStatus(BoothStatus.waitingForFace);
+    _secondsRemaining = _durationSeconds;
     notifyListeners();
   }
 
@@ -108,7 +145,7 @@ class CountdownController extends ChangeNotifier {
   void beginManualCapture() {
     _tickTimer?.cancel();
     _tickTimer = null;
-    _status = BoothStatus.capturing;
+    _setStatus(BoothStatus.capturing);
     notifyListeners();
   }
 
@@ -117,13 +154,13 @@ class CountdownController extends ChangeNotifier {
     if (_status == BoothStatus.capturing) return;
 
     if (_status == BoothStatus.paused) {
-      _status = BoothStatus.waitingForFace;
-      _secondsRemaining = durationSeconds;
+      _setStatus(BoothStatus.waitingForFace);
+      _secondsRemaining = _durationSeconds;
     } else {
       _tickTimer?.cancel();
       _tickTimer = null;
-      _status = BoothStatus.paused;
-      _secondsRemaining = durationSeconds;
+      _setStatus(BoothStatus.paused);
+      _secondsRemaining = _durationSeconds;
     }
     notifyListeners();
   }

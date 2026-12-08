@@ -8,21 +8,33 @@ import 'package:flutter/services.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../services/booth_settings.dart';
 import '../services/countdown_controller.dart';
+import '../services/dev_logger.dart';
 import '../widgets/face_overlay_painter.dart';
+import 'admin_screen.dart';
 import 'preview_screen.dart';
 
 /// Main photo-booth screen: streams camera frames, runs offline face detection,
 /// counts down 5 seconds when a face is present, captures a photo, and opens
 /// the print preview screen.
 class BoothScreen extends StatefulWidget {
-  const BoothScreen({super.key});
+  const BoothScreen({
+    super.key,
+    this.settings,
+    this.logger,
+  });
+
+  final BoothSettings? settings;
+  final DevLogger? logger;
 
   @override
   State<BoothScreen> createState() => _BoothScreenState();
 }
 
 class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
+  late final BoothSettings _settings;
+  late final DevLogger _logger;
   late final CountdownController _countdown;
 
   List<CameraDescription> _cameras = const [];
@@ -43,11 +55,29 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _settings = widget.settings ?? BoothSettings.instance;
+    _logger = widget.logger ?? DevLogger.instance;
+    _settings.addListener(_handleSettingsChanged);
     _countdown = CountdownController(
-      durationSeconds: 5,
+      durationSeconds: _settings.countdownSeconds,
+      missGracePeriod: _settings.missGracePeriod,
       onCountdownComplete: _captureAndNavigate,
+      onStatusChanged: (previous, next) {
+        _logger.info('Countdown', '${previous.name} -> ${next.name}');
+      },
     );
+    _logger.info('App', 'BoothScreen initialized');
     _initialize();
+  }
+
+  void _handleSettingsChanged() {
+    _countdown.updateConfig(
+      durationSeconds: _settings.countdownSeconds,
+      missGracePeriod: _settings.missGracePeriod,
+    );
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   @override
@@ -72,7 +102,9 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
 
     try {
       final cameras = await availableCameras();
+      _logger.info('Camera', 'Discovered ${cameras.length} camera(s)');
       if (cameras.isEmpty) {
+        _logger.warn('Camera', 'No camera detected on device');
         setState(() {
           _isInitializing = false;
           _errorMessage = 'No camera detected on this device.';
@@ -87,14 +119,22 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
       _cameras = cameras;
       _selectedCameraIndex = frontIndex >= 0 ? frontIndex : 0;
 
+      final selected = _cameras[_selectedCameraIndex];
+      _logger.info(
+        'Camera',
+        'Selected ${selected.name} (${selected.lensDirection.name}, sensor=${selected.sensorOrientation})',
+      );
+
       _faceDetector ??= await FaceDetector.create(
-        model: _cameras[_selectedCameraIndex].lensDirection == CameraLensDirection.front
+        model: selected.lensDirection == CameraLensDirection.front
             ? FaceDetectionModel.frontCamera
             : FaceDetectionModel.backCamera,
       );
+      _logger.info('FaceDetect', 'FaceDetector initialized');
 
-      await _startCamera(_cameras[_selectedCameraIndex]);
+      await _startCamera(selected);
     } catch (error) {
+      _logger.error('Camera', 'Camera/face detector setup failed', details: '$error');
       if (!mounted) return;
       setState(() {
         _isInitializing = false;
@@ -146,7 +186,9 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
 
     try {
       await controller.startImageStream(_processCameraImage);
+      _logger.info('Camera', 'Image stream started');
     } catch (error) {
+      _logger.error('Camera', 'Could not start camera stream', details: '$error');
       if (!mounted) return;
       setState(() {
         _errorMessage = 'Could not start camera stream: $error';
@@ -172,9 +214,9 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
     if (_isDisposed || _isDetecting || _countdown.isPaused) return;
     if (_countdown.status == BoothStatus.capturing) return;
 
-    // Throttle detection to ~6-7 FPS to keep UI smooth across desktop & mobile.
+    // Throttle detection to keep UI smooth across desktop & mobile.
     final now = DateTime.now();
-    if (now.difference(_lastInferenceAt).inMilliseconds < 150) {
+    if (now.difference(_lastInferenceAt).inMilliseconds < _settings.inferenceIntervalMs) {
       return;
     }
 
@@ -184,6 +226,7 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
 
     _isDetecting = true;
     _lastInferenceAt = now;
+    final stopwatch = Stopwatch()..start();
 
     try {
       const int maxDim = 640;
@@ -209,6 +252,16 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
         mode: FaceDetectionMode.fast,
         maxDim: maxDim,
       );
+      stopwatch.stop();
+      final elapsedMs = stopwatch.elapsedMilliseconds;
+      _logger.recordFrameProcessed(inferenceMs: elapsedMs);
+      if (_settings.verboseDetectionLogs) {
+        _logger.debug(
+          'FaceDetect',
+          'Detected ${faces.length} face(s) in ${elapsedMs}ms',
+          details: 'frame=${image.width}x${image.height} rot=$rotation',
+        );
+      }
 
       if (_isDisposed || !mounted) return;
 
@@ -229,8 +282,8 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
       });
 
       _countdown.onFaceDetectionResult(faces.isNotEmpty);
-    } catch (_) {
-      // Skip occasional bad frames without interrupting the live preview.
+    } catch (error) {
+      _logger.warn('FaceDetect', 'Skipped frame due to inference error', details: '$error');
     } finally {
       _isDetecting = false;
     }
@@ -257,14 +310,24 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
       await _stopStreamSafely();
       final xFile = await controller.takePicture();
       final bytes = await xFile.readAsBytes();
+      _logger.recordCaptureCompleted();
+      _logger.info(
+        'Capture',
+        'Photo captured (${(bytes.lengthInBytes / 1024).toStringAsFixed(1)} KB)',
+      );
 
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => PreviewScreen(imageBytes: bytes),
+          builder: (_) => PreviewScreen(
+            imageBytes: bytes,
+            initialPaperSize: _settings.defaultPaperSize,
+            logger: _logger,
+          ),
         ),
       );
     } catch (error) {
+      _logger.error('Capture', 'Capture failed', details: '$error');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Capture failed: $error')),
@@ -283,14 +346,54 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
     if (_cameras.length < 2) return;
     _countdown.reset();
     _selectedCameraIndex = (_selectedCameraIndex + 1) % _cameras.length;
+    final nextCamera = _cameras[_selectedCameraIndex];
+    _logger.info(
+      'Camera',
+      'Switching to ${nextCamera.name} (${nextCamera.lensDirection.name})',
+    );
     setState(() => _isInitializing = true);
-    await _startCamera(_cameras[_selectedCameraIndex]);
+    await _startCamera(nextCamera);
+  }
+
+  Future<void> _openAdminPanel() async {
+    if (_countdown.status == BoothStatus.capturing) return;
+
+    final authorized = await showAdminPinDialog(
+      context,
+      settings: _settings,
+      logger: _logger,
+    );
+    if (!authorized || !mounted) return;
+
+    await _stopStreamSafely();
+    _countdown.reset();
+
+    final controller = _cameraController;
+    final cameraSummary = controller != null && controller.value.isInitialized
+        ? '${controller.description.name} (${controller.description.lensDirection.name})'
+        : 'Not initialized';
+
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AdminScreen(
+          settings: _settings,
+          logger: _logger,
+          cameraSummary: cameraSummary,
+        ),
+      ),
+    );
+
+    if (mounted && !_isDisposed) {
+      await _startStreamSafely();
+    }
   }
 
   @override
   void dispose() {
     _isDisposed = true;
     WidgetsBinding.instance.removeObserver(this);
+    _settings.removeListener(_handleSettingsChanged);
     _countdown.dispose();
     final controller = _cameraController;
     _cameraController = null;
@@ -314,13 +417,22 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Face Print Booth'),
+        title: GestureDetector(
+          onLongPress: _openAdminPanel,
+          child: Text(_settings.eventTitle),
+        ),
         actions: [
           if (_cameras.length > 1)
             IconButton(
               icon: const Icon(Icons.cameraswitch_outlined),
               tooltip: 'Switch Camera',
               onPressed: _isInitializing ? null : _switchCamera,
+            ),
+          if (!_settings.kioskMode)
+            IconButton(
+              icon: const Icon(Icons.admin_panel_settings_outlined),
+              tooltip: 'Admin & Developer Tools',
+              onPressed: _openAdminPanel,
             ),
         ],
       ),
@@ -404,15 +516,16 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
                         fit: StackFit.expand,
                         children: [
                           CameraPreview(controller),
-                          CustomPaint(
-                            painter: FaceOverlayPainter(
-                              faceBoxes: _faceBoxes,
-                              imageSize: _streamImageSize,
-                              isFrontCamera: isFrontCamera &&
-                                  (kIsWeb || !Platform.isWindows),
-                              isCountingDown: _countdown.isCountingDown,
+                          if (_settings.showFaceOverlay)
+                            CustomPaint(
+                              painter: FaceOverlayPainter(
+                                faceBoxes: _faceBoxes,
+                                imageSize: _streamImageSize,
+                                isFrontCamera:
+                                    isFrontCamera && _settings.mirrorFrontOverlay,
+                                isCountingDown: _countdown.isCountingDown,
+                              ),
                             ),
-                          ),
                           Positioned(
                             top: 16,
                             left: 16,
@@ -441,36 +554,38 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _countdown.status == BoothStatus.capturing
-                        ? null
-                        : _countdown.togglePause,
-                    icon: Icon(
-                      _countdown.isPaused ? Icons.play_arrow : Icons.pause,
+            if (!_settings.kioskMode)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _countdown.status == BoothStatus.capturing
+                          ? null
+                          : _countdown.togglePause,
+                      icon: Icon(
+                        _countdown.isPaused ? Icons.play_arrow : Icons.pause,
+                      ),
+                      label: Text(
+                        _countdown.isPaused ? 'Resume Auto' : 'Pause Auto',
+                      ),
                     ),
-                    label: Text(
-                      _countdown.isPaused ? 'Resume Auto' : 'Pause Auto',
+                    const SizedBox(width: 16),
+                    FilledButton.icon(
+                      onPressed: _countdown.status == BoothStatus.capturing
+                          ? null
+                          : () {
+                              _logger.info('Capture', 'Manual capture triggered');
+                              _countdown.beginManualCapture();
+                              _captureAndNavigate();
+                            },
+                      icon: const Icon(Icons.camera_alt),
+                      label: const Text('Capture Now'),
                     ),
-                  ),
-                  const SizedBox(width: 16),
-                  FilledButton.icon(
-                    onPressed: _countdown.status == BoothStatus.capturing
-                        ? null
-                        : () {
-                            _countdown.beginManualCapture();
-                            _captureAndNavigate();
-                          },
-                    icon: const Icon(Icons.camera_alt),
-                    label: const Text('Capture Now'),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
           ],
         );
       },

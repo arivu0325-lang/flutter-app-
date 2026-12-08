@@ -3,6 +3,8 @@ import 'dart:typed_data';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../services/booth_settings.dart';
+import '../services/dev_logger.dart';
 import '../services/photo_printer.dart';
 
 /// Displays the captured photo and lets the user print it or retake.
@@ -10,27 +12,47 @@ class PreviewScreen extends StatefulWidget {
   const PreviewScreen({
     super.key,
     required this.imageBytes,
+    this.initialPaperSize,
+    this.logger,
   });
 
   final Uint8List imageBytes;
+  final PrintPaperSize? initialPaperSize;
+  final DevLogger? logger;
 
   @override
   State<PreviewScreen> createState() => _PreviewScreenState();
 }
 
 class _PreviewScreenState extends State<PreviewScreen> {
-  PrintPaperSize _selectedPaperSize = PrintPaperSize.photo4x6;
+  late PrintPaperSize _selectedPaperSize;
+  late final DevLogger _logger;
   bool _isPrinting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedPaperSize =
+        widget.initialPaperSize ?? BoothSettings.instance.defaultPaperSize;
+    _logger = widget.logger ?? DevLogger.instance;
+  }
 
   Future<void> _handlePrint() async {
     if (_isPrinting) return;
     setState(() => _isPrinting = true);
+    _logger.info('Printer', 'Print requested (${_selectedPaperSize.label})');
 
     try {
       final printed = await PhotoPrinter.printPhoto(
         widget.imageBytes,
         paperSize: _selectedPaperSize,
       );
+      if (printed) {
+        _logger.recordPrintCompleted();
+        _logger.info('Printer', 'Photo sent to printer (${_selectedPaperSize.label})');
+      } else {
+        _logger.warn('Printer', 'Print job cancelled by user');
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -42,6 +64,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
         ),
       );
     } catch (error) {
+      _logger.error('Printer', 'Print job failed', details: '$error');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

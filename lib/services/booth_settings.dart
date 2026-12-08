@@ -1,0 +1,137 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import 'photo_printer.dart';
+
+/// Runtime-configurable booth and developer settings managed via the Admin Panel.
+class BoothSettings extends ChangeNotifier {
+  BoothSettings();
+
+  /// Shared singleton used across screens.
+  static final BoothSettings instance = BoothSettings();
+
+  static bool get defaultMirrorFrontOverlay =>
+      kIsWeb || !Platform.isWindows;
+
+  String _eventTitle = 'Face Print Booth';
+  int _countdownSeconds = 5;
+  int _missGracePeriodMs = 600;
+  int _inferenceIntervalMs = 150;
+  bool _showFaceOverlay = true;
+  bool _mirrorFrontOverlay = defaultMirrorFrontOverlay;
+  bool _kioskMode = false;
+  PrintPaperSize _defaultPaperSize = PrintPaperSize.photo4x6;
+  bool _requireAdminPin = true;
+  String _adminPin = '1234';
+  bool _verboseDetectionLogs = false;
+
+  String get eventTitle => _eventTitle;
+  int get countdownSeconds => _countdownSeconds;
+  int get missGracePeriodMs => _missGracePeriodMs;
+  Duration get missGracePeriod => Duration(milliseconds: _missGracePeriodMs);
+  int get inferenceIntervalMs => _inferenceIntervalMs;
+  bool get showFaceOverlay => _showFaceOverlay;
+  bool get mirrorFrontOverlay => _mirrorFrontOverlay;
+  bool get kioskMode => _kioskMode;
+  PrintPaperSize get defaultPaperSize => _defaultPaperSize;
+  bool get requireAdminPin => _requireAdminPin;
+  String get adminPin => _adminPin;
+  bool get verboseDetectionLogs => _verboseDetectionLogs;
+
+  void setEventTitle(String value) {
+    final trimmed = value.trim();
+    final next = trimmed.isEmpty ? 'Face Print Booth' : trimmed;
+    if (_eventTitle == next) return;
+    _eventTitle = next;
+    notifyListeners();
+  }
+
+  void setCountdownSeconds(int value) {
+    final clamped = value.clamp(1, 15);
+    if (_countdownSeconds == clamped) return;
+    _countdownSeconds = clamped;
+    notifyListeners();
+  }
+
+  void setMissGracePeriodMs(int value) {
+    final clamped = value.clamp(200, 2000);
+    if (_missGracePeriodMs == clamped) return;
+    _missGracePeriodMs = clamped;
+    notifyListeners();
+  }
+
+  void setInferenceIntervalMs(int value) {
+    final clamped = value.clamp(50, 1000);
+    if (_inferenceIntervalMs == clamped) return;
+    _inferenceIntervalMs = clamped;
+    notifyListeners();
+  }
+
+  void setShowFaceOverlay(bool value) {
+    if (_showFaceOverlay == value) return;
+    _showFaceOverlay = value;
+    notifyListeners();
+  }
+
+  void setMirrorFrontOverlay(bool value) {
+    if (_mirrorFrontOverlay == value) return;
+    _mirrorFrontOverlay = value;
+    notifyListeners();
+  }
+
+  void setKioskMode(bool value) {
+    if (_kioskMode == value) return;
+    _kioskMode = value;
+    notifyListeners();
+  }
+
+  void setDefaultPaperSize(PrintPaperSize value) {
+    if (_defaultPaperSize == value) return;
+    _defaultPaperSize = value;
+    notifyListeners();
+  }
+
+  void setRequireAdminPin(bool value) {
+    if (_requireAdminPin == value) return;
+    _requireAdminPin = value;
+    notifyListeners();
+  }
+
+  /// Updates the admin PIN if [pin] is non-empty (4-12 digits/chars).
+  bool setAdminPin(String pin) {
+    final trimmed = pin.trim();
+    if (trimmed.length < 4 || trimmed.length > 12) {
+      return false;
+    }
+    _adminPin = trimmed;
+    notifyListeners();
+    return true;
+  }
+
+  bool verifyPin(String input) => input.trim() == _adminPin;
+
+  void setVerboseDetectionLogs(bool value) {
+    if (_verboseDetectionLogs == value) return;
+    _verboseDetectionLogs = value;
+    notifyListeners();
+  }
+
+  /// Restores all booth settings to factory defaults (keeps current PIN unless [resetPin] is true).
+  void resetToDefaults({bool resetPin = false}) {
+    _eventTitle = 'Face Print Booth';
+    _countdownSeconds = 5;
+    _missGracePeriodMs = 600;
+    _inferenceIntervalMs = 150;
+    _showFaceOverlay = true;
+    _mirrorFrontOverlay = defaultMirrorFrontOverlay;
+    _kioskMode = false;
+    _defaultPaperSize = PrintPaperSize.photo4x6;
+    _requireAdminPin = true;
+    _verboseDetectionLogs = false;
+    if (resetPin) {
+      _adminPin = '1234';
+    }
+    notifyListeners();
+  }
+}
