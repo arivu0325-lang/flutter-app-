@@ -1,0 +1,181 @@
+import 'dart:typed_data';
+
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+
+import '../services/photo_printer.dart';
+
+/// Displays the captured photo and lets the user print it or retake.
+class PreviewScreen extends StatefulWidget {
+  const PreviewScreen({
+    super.key,
+    required this.imageBytes,
+  });
+
+  final Uint8List imageBytes;
+
+  @override
+  State<PreviewScreen> createState() => _PreviewScreenState();
+}
+
+class _PreviewScreenState extends State<PreviewScreen> {
+  PrintPaperSize _selectedPaperSize = PrintPaperSize.photo4x6;
+  bool _isPrinting = false;
+
+  Future<void> _handlePrint() async {
+    if (_isPrinting) return;
+    setState(() => _isPrinting = true);
+
+    try {
+      final printed = await PhotoPrinter.printPhoto(
+        widget.imageBytes,
+        paperSize: _selectedPaperSize,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            printed
+                ? 'Sent photo to printer.'
+                : 'Print job was cancelled.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Theme.of(context).colorScheme.error,
+          content: Text('Failed to print: $error'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isPrinting = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Photo Preview'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Retake',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Center(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Colors.black,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: theme.colorScheme.outlineVariant,
+                        ),
+                      ),
+                      child: Image.memory(
+                        widget.imageBytes,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                border: Border(
+                  top: BorderSide(color: theme.colorScheme.outlineVariant),
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.description_outlined, size: 18),
+                      const SizedBox(width: 8),
+                      const Text('Paper size:'),
+                      const SizedBox(width: 12),
+                      DropdownButton<PrintPaperSize>(
+                        value: _selectedPaperSize,
+                        onChanged: _isPrinting
+                            ? null
+                            : (size) {
+                                if (size != null) {
+                                  setState(() => _selectedPaperSize = size);
+                                }
+                              },
+                        items: PrintPaperSize.values
+                            .map(
+                              (size) => DropdownMenuItem(
+                                value: size,
+                                child: Text(size.label),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _isPrinting
+                              ? null
+                              : () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Retake'),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        flex: 2,
+                        child: FilledButton.icon(
+                          onPressed: _isPrinting ? null : _handlePrint,
+                          icon: _isPrinting
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.print),
+                          label: Text(_isPrinting ? 'Opening Printer...' : 'Print Photo'),
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

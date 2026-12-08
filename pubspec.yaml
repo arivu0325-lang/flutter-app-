@@ -1,0 +1,30 @@
+name: face_print_booth
+description: Cross-platform Flutter app that detects a face, counts down 5 seconds, captures a photo, and prints it.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  camera: ^0.12.0
+  camera_desktop: ^2.0.0
+  face_detection_tflite: ^6.10.2
+  pdf: ^3.13.1
+  printing: ^5.15.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+
+hooks:
+  user_defines:
+    dartcv4:
+      ios:
+        deployment_target: '15.0'

@@ -1,0 +1,544 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:camera/camera.dart';
+import 'package:face_detection_tflite/face_detection_tflite_native.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+
+import '../services/countdown_controller.dart';
+import '../widgets/face_overlay_painter.dart';
+import 'preview_screen.dart';
+
+/// Main photo-booth screen: streams camera frames, runs offline face detection,
+/// counts down 5 seconds when a face is present, captures a photo, and opens
+/// the print preview screen.
+class BoothScreen extends StatefulWidget {
+  const BoothScreen({super.key});
+
+  @override
+  State<BoothScreen> createState() => _BoothScreenState();
+}
+
+class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
+  late final CountdownController _countdown;
+
+  List<CameraDescription> _cameras = const [];
+  int _selectedCameraIndex = 0;
+  CameraController? _cameraController;
+  FaceDetector? _faceDetector;
+
+  bool _isInitializing = true;
+  bool _isDetecting = false;
+  bool _isDisposed = false;
+  DateTime _lastInferenceAt = DateTime.fromMillisecondsSinceEpoch(0);
+  String? _errorMessage;
+
+  List<Rect> _faceBoxes = const [];
+  Size _streamImageSize = Size.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _countdown = CountdownController(
+      durationSeconds: 5,
+      onCountdownComplete: _captureAndNavigate,
+    );
+    _initialize();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final controller = _cameraController;
+    if (controller == null || !controller.value.isInitialized) {
+      return;
+    }
+
+    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      unawaited(_stopStreamSafely());
+    } else if (state == AppLifecycleState.resumed) {
+      unawaited(_startStreamSafely());
+    }
+  }
+
+  Future<void> _initialize() async {
+    setState(() {
+      _isInitializing = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final cameras = await availableCameras();
+      if (cameras.isEmpty) {
+        setState(() {
+          _isInitializing = false;
+          _errorMessage = 'No camera detected on this device.';
+        });
+        return;
+      }
+
+      // Prefer a front-facing camera when available (typical for photo booths).
+      final frontIndex = cameras.indexWhere(
+        (c) => c.lensDirection == CameraLensDirection.front,
+      );
+      _cameras = cameras;
+      _selectedCameraIndex = frontIndex >= 0 ? frontIndex : 0;
+
+      _faceDetector ??= await FaceDetector.create(
+        model: _cameras[_selectedCameraIndex].lensDirection == CameraLensDirection.front
+            ? FaceDetectionModel.frontCamera
+            : FaceDetectionModel.backCamera,
+      );
+
+      await _startCamera(_cameras[_selectedCameraIndex]);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isInitializing = false;
+        _errorMessage = 'Camera/face detector setup failed: $error';
+      });
+    }
+  }
+
+  Future<void> _startCamera(CameraDescription camera) async {
+    await _stopStreamSafely();
+    await _cameraController?.dispose();
+
+    // Desktop image streaming uses BGRA8888; Android uses YUV420/NV21, iOS BGRA8888.
+    final ImageFormatGroup? formatGroup = !kIsWeb && Platform.isAndroid
+        ? ImageFormatGroup.yuv420
+        : (!kIsWeb && (Platform.isIOS || Platform.isMacOS || Platform.isWindows || Platform.isLinux))
+            ? ImageFormatGroup.bgra8888
+            : null;
+
+    final controller = CameraController(
+      camera,
+      ResolutionPreset.high,
+      enableAudio: false,
+      imageFormatGroup: formatGroup,
+    );
+
+    await controller.initialize();
+    if (_isDisposed || !mounted) {
+      await controller.dispose();
+      return;
+    }
+
+    _cameraController = controller;
+    setState(() {
+      _isInitializing = false;
+      _faceBoxes = const [];
+    });
+
+    await _startStreamSafely();
+  }
+
+  Future<void> _startStreamSafely() async {
+    final controller = _cameraController;
+    if (controller == null ||
+        !controller.value.isInitialized ||
+        controller.value.isStreamingImages) {
+      return;
+    }
+
+    try {
+      await controller.startImageStream(_processCameraImage);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'Could not start camera stream: $error';
+      });
+    }
+  }
+
+  Future<void> _stopStreamSafely() async {
+    final controller = _cameraController;
+    if (controller == null ||
+        !controller.value.isInitialized ||
+        !controller.value.isStreamingImages) {
+      return;
+    }
+    try {
+      await controller.stopImageStream();
+    } catch (_) {
+      // Ignore stream-stop errors during teardown/camera switch.
+    }
+  }
+
+  Future<void> _processCameraImage(CameraImage image) async {
+    if (_isDisposed || _isDetecting || _countdown.isPaused) return;
+    if (_countdown.status == BoothStatus.capturing) return;
+
+    // Throttle detection to ~6-7 FPS to keep UI smooth across desktop & mobile.
+    final now = DateTime.now();
+    if (now.difference(_lastInferenceAt).inMilliseconds < 150) {
+      return;
+    }
+
+    final detector = _faceDetector;
+    final controller = _cameraController;
+    if (detector == null || controller == null) return;
+
+    _isDetecting = true;
+    _lastInferenceAt = now;
+
+    try {
+      const int maxDim = 640;
+      final isFront =
+          controller.description.lensDirection == CameraLensDirection.front;
+      final rotation = rotationForFrame(
+        width: image.width,
+        height: image.height,
+        sensorOrientation: controller.description.sensorOrientation,
+        isFrontCamera: isFront,
+        deviceOrientation: _effectiveDeviceOrientation(context),
+      );
+      final detectedFrameSize = detectionSize(
+        width: image.width,
+        height: image.height,
+        rotation: rotation,
+        maxDim: maxDim,
+      );
+
+      final faces = await detector.detectFacesFromCameraImage(
+        image,
+        rotation: rotation,
+        mode: FaceDetectionMode.fast,
+        maxDim: maxDim,
+      );
+
+      if (_isDisposed || !mounted) return;
+
+      final boxes = faces
+          .map(
+            (face) => Rect.fromLTRB(
+              face.boundingBox.topLeft.x,
+              face.boundingBox.topLeft.y,
+              face.boundingBox.bottomRight.x,
+              face.boundingBox.bottomRight.y,
+            ),
+          )
+          .toList(growable: false);
+
+      setState(() {
+        _faceBoxes = boxes;
+        _streamImageSize = detectedFrameSize;
+      });
+
+      _countdown.onFaceDetectionResult(faces.isNotEmpty);
+    } catch (_) {
+      // Skip occasional bad frames without interrupting the live preview.
+    } finally {
+      _isDetecting = false;
+    }
+  }
+
+  DeviceOrientation _effectiveDeviceOrientation(BuildContext context) {
+    final controller = _cameraController;
+    if (controller != null && controller.value.isInitialized) {
+      return controller.value.deviceOrientation;
+    }
+    return MediaQuery.of(context).orientation == Orientation.portrait
+        ? DeviceOrientation.portraitUp
+        : DeviceOrientation.landscapeLeft;
+  }
+
+  Future<void> _captureAndNavigate() async {
+    final controller = _cameraController;
+    if (controller == null || !controller.value.isInitialized || !mounted) {
+      _countdown.reset();
+      return;
+    }
+
+    try {
+      await _stopStreamSafely();
+      final xFile = await controller.takePicture();
+      final bytes = await xFile.readAsBytes();
+
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => PreviewScreen(imageBytes: bytes),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Capture failed: $error')),
+        );
+      }
+    } finally {
+      if (mounted && !_isDisposed) {
+        _countdown.reset();
+        setState(() => _faceBoxes = const []);
+        await _startStreamSafely();
+      }
+    }
+  }
+
+  Future<void> _switchCamera() async {
+    if (_cameras.length < 2) return;
+    _countdown.reset();
+    _selectedCameraIndex = (_selectedCameraIndex + 1) % _cameras.length;
+    setState(() => _isInitializing = true);
+    await _startCamera(_cameras[_selectedCameraIndex]);
+  }
+
+  @override
+  void dispose() {
+    _isDisposed = true;
+    WidgetsBinding.instance.removeObserver(this);
+    _countdown.dispose();
+    final controller = _cameraController;
+    _cameraController = null;
+    if (controller != null) {
+      unawaited(_disposeCamera(controller));
+    }
+    unawaited(_faceDetector?.dispose());
+    super.dispose();
+  }
+
+  Future<void> _disposeCamera(CameraController controller) async {
+    try {
+      if (controller.value.isInitialized && controller.value.isStreamingImages) {
+        await controller.stopImageStream();
+      }
+    } catch (_) {}
+    await controller.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Face Print Booth'),
+        actions: [
+          if (_cameras.length > 1)
+            IconButton(
+              icon: const Icon(Icons.cameraswitch_outlined),
+              tooltip: 'Switch Camera',
+              onPressed: _isInitializing ? null : _switchCamera,
+            ),
+        ],
+      ),
+      body: SafeArea(
+        child: _buildBody(context),
+      ),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
+    if (_isInitializing) {
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 16),
+            Text('Starting camera & face detector...'),
+          ],
+        ),
+      );
+    }
+
+    if (_errorMessage != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.videocam_off_outlined, size: 56),
+              const SizedBox(height: 16),
+              Text(
+                _errorMessage!,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: _initialize,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final controller = _cameraController;
+    if (controller == null || !controller.value.isInitialized) {
+      return const Center(child: Text('Camera unavailable.'));
+    }
+
+    final isFrontCamera =
+        controller.description.lensDirection == CameraLensDirection.front;
+    final effectiveOrientation = _effectiveDeviceOrientation(context);
+    final isPortrait = effectiveOrientation == DeviceOrientation.portraitUp ||
+        effectiveOrientation == DeviceOrientation.portraitDown;
+    final rawRatio = controller.value.aspectRatio > 0
+        ? controller.value.aspectRatio
+        : 4 / 3;
+    final displayAspectRatio =
+        (!kIsWeb && (Platform.isAndroid || Platform.isIOS) && isPortrait)
+            ? 1.0 / rawRatio
+            : rawRatio;
+
+    return ListenableBuilder(
+      listenable: _countdown,
+      builder: (context, _) {
+        return Column(
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Center(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(20),
+                    child: AspectRatio(
+                      aspectRatio: displayAspectRatio,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          CameraPreview(controller),
+                          CustomPaint(
+                            painter: FaceOverlayPainter(
+                              faceBoxes: _faceBoxes,
+                              imageSize: _streamImageSize,
+                              isFrontCamera: isFrontCamera &&
+                                  (kIsWeb || !Platform.isWindows),
+                              isCountingDown: _countdown.isCountingDown,
+                            ),
+                          ),
+                          Positioned(
+                            top: 16,
+                            left: 16,
+                            right: 16,
+                            child: Center(
+                              child: _StatusBanner(countdown: _countdown),
+                            ),
+                          ),
+                          if (_countdown.isCountingDown)
+                            Center(
+                              child: _CountdownBadge(
+                                seconds: _countdown.secondsRemaining,
+                              ),
+                            ),
+                          if (_countdown.status == BoothStatus.capturing)
+                            Container(
+                              color: Colors.black54,
+                              child: const Center(
+                                child: CircularProgressIndicator(),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _countdown.status == BoothStatus.capturing
+                        ? null
+                        : _countdown.togglePause,
+                    icon: Icon(
+                      _countdown.isPaused ? Icons.play_arrow : Icons.pause,
+                    ),
+                    label: Text(
+                      _countdown.isPaused ? 'Resume Auto' : 'Pause Auto',
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  FilledButton.icon(
+                    onPressed: _countdown.status == BoothStatus.capturing
+                        ? null
+                        : () {
+                            _countdown.beginManualCapture();
+                            _captureAndNavigate();
+                          },
+                    icon: const Icon(Icons.camera_alt),
+                    label: const Text('Capture Now'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _StatusBanner extends StatelessWidget {
+  const _StatusBanner({required this.countdown});
+
+  final CountdownController countdown;
+
+  @override
+  Widget build(BuildContext context) {
+    final (String text, Color color) = switch (countdown.status) {
+      BoothStatus.waitingForFace => (
+          'Look at the camera — waiting for face...',
+          Colors.black87,
+        ),
+      BoothStatus.countingDown => (
+          'Face detected! Hold still — taking photo in ${countdown.secondsRemaining}s',
+          Colors.green.shade800,
+        ),
+      BoothStatus.capturing => ('Capturing photo...', Colors.blue.shade800),
+      BoothStatus.paused => ('Auto-capture paused', Colors.orange.shade900),
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class _CountdownBadge extends StatelessWidget {
+  const _CountdownBadge({required this.seconds});
+
+  final int seconds;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 120,
+      height: 120,
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.6),
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.greenAccent, width: 4),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        '$seconds',
+        style: const TextStyle(
+          fontSize: 56,
+          fontWeight: FontWeight.bold,
+          color: Colors.white,
+        ),
+      ),
+    );
+  }
+}
