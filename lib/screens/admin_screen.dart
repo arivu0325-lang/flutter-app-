@@ -24,64 +24,96 @@ Future<bool> showAdminPinDialog(
     return true;
   }
 
-  final controller = TextEditingController();
-  String? errorText;
-
   final authorized = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) {
-      return StatefulBuilder(
-        builder: (context, setDialogState) {
-          void submit() {
-            if (effectiveSettings.verifyPin(controller.text)) {
-              effectiveLogger.info('Admin', 'Admin panel unlocked');
-              Navigator.of(dialogContext).pop(true);
-            } else {
-              effectiveLogger.warn('Admin', 'Failed admin PIN attempt');
-              setDialogState(() {
-                errorText = 'Incorrect PIN. Please try again.';
-              });
-            }
-          }
-
-          return AlertDialog(
-            title: const Row(
-              children: [
-                Icon(Icons.lock_outline),
-                SizedBox(width: 8),
-                Text('Admin Access'),
-              ],
-            ),
-            content: TextField(
-              controller: controller,
-              autofocus: true,
-              obscureText: true,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: 'Enter Admin PIN',
-                errorText: errorText,
-                border: const OutlineInputBorder(),
-              ),
-              onSubmitted: (_) => submit(),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: submit,
-                child: const Text('Unlock'),
-              ),
-            ],
-          );
-        },
-      );
-    },
+    builder: (dialogContext) => _PinEntryDialog(
+      title: const Row(
+        children: [
+          Icon(Icons.lock_outline),
+          SizedBox(width: 8),
+          Text('Admin Access'),
+        ],
+      ),
+      labelText: 'Enter Admin PIN',
+      confirmLabel: 'Unlock',
+      onValidate: (input) {
+        if (effectiveSettings.verifyPin(input)) {
+          effectiveLogger.info('Admin', 'Admin panel unlocked');
+          return null;
+        }
+        effectiveLogger.warn('Admin', 'Failed admin PIN attempt');
+        return 'Incorrect PIN. Please try again.';
+      },
+    ),
   );
 
-  controller.dispose();
   return authorized == true;
+}
+
+class _PinEntryDialog extends StatefulWidget {
+  const _PinEntryDialog({
+    required this.title,
+    required this.labelText,
+    required this.confirmLabel,
+    required this.onValidate,
+  });
+
+  final Widget title;
+  final String labelText;
+  final String confirmLabel;
+  final String? Function(String input) onValidate;
+
+  @override
+  State<_PinEntryDialog> createState() => _PinEntryDialogState();
+}
+
+class _PinEntryDialogState extends State<_PinEntryDialog> {
+  final TextEditingController _controller = TextEditingController();
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final error = widget.onValidate(_controller.text);
+    if (error == null) {
+      Navigator.of(context).pop(true);
+    } else {
+      setState(() => _errorText = error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: widget.title,
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        obscureText: true,
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(
+          labelText: widget.labelText,
+          errorText: _errorText,
+          border: const OutlineInputBorder(),
+        ),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(widget.confirmLabel),
+        ),
+      ],
+    );
+  }
 }
 
 /// Tabbed screen providing booth configuration (Admin Panel) and live runtime
@@ -177,56 +209,22 @@ class _AdminPanelTabState extends State<_AdminPanelTab> {
   }
 
   Future<void> _changePinDialog() async {
-    final pinController = TextEditingController();
-    String? errorText;
-
     final updated = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            void save() {
-              if (widget.settings.setAdminPin(pinController.text)) {
-                widget.logger.info('Admin', 'Admin PIN updated');
-                Navigator.of(dialogContext).pop(true);
-              } else {
-                setDialogState(() {
-                  errorText = 'PIN must be 4 to 12 characters.';
-                });
-              }
-            }
-
-            return AlertDialog(
-              title: const Text('Change Admin PIN'),
-              content: TextField(
-                controller: pinController,
-                autofocus: true,
-                obscureText: true,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: 'New PIN (4–12 digits)',
-                  errorText: errorText,
-                  border: const OutlineInputBorder(),
-                ),
-                onSubmitted: (_) => save(),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(false),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: save,
-                  child: const Text('Save PIN'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (dialogContext) => _PinEntryDialog(
+        title: const Text('Change Admin PIN'),
+        labelText: 'New PIN (4–12 digits)',
+        confirmLabel: 'Save PIN',
+        onValidate: (input) {
+          if (widget.settings.setAdminPin(input)) {
+            widget.logger.info('Admin', 'Admin PIN updated');
+            return null;
+          }
+          return 'PIN must be 4 to 12 characters.';
+        },
+      ),
     );
 
-    pinController.dispose();
     if (updated == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Admin PIN updated.')),
