@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -18,6 +19,8 @@ class LayoutPickerService {
   /// Opens the platform gallery picker (PHPicker on iPadOS/iOS, Photo Picker on
   /// Android, file dialog on desktop) and analyzes the chosen layout image.
   ///
+  /// Falls back to platform `dart:ui` PNG transcoding when the gallery returns a
+  /// native format such as iPadOS HEIC/HEIF that `package:image` cannot decode.
   /// Returns `null` if the user cancels selection.
   static Future<BoothLayoutConfig?> pickFromGallery({
     ImagePicker? picker,
@@ -34,7 +37,39 @@ class LayoutPickerService {
     final bytes = await file.readAsBytes();
     final rawName = file.name.trim();
     final displayName = rawName.isEmpty ? 'Gallery Layout' : rawName;
-    return LayoutCompositor.analyzeLayoutAsync(bytes, name: displayName);
+
+    try {
+      return await LayoutCompositor.analyzeLayoutAsync(
+        bytes,
+        name: displayName,
+      );
+    } on FormatException {
+      final pngBytes = await _transcodeToPngViaUi(bytes);
+      return LayoutCompositor.analyzeLayoutAsync(
+        pngBytes,
+        name: displayName,
+      );
+    }
+  }
+
+  static Future<Uint8List> _transcodeToPngViaUi(Uint8List bytes) async {
+    final codec = await ui.instantiateImageCodec(bytes);
+    try {
+      final frame = await codec.getNextFrame();
+      try {
+        final data = await frame.image.toByteData(
+          format: ui.ImageByteFormat.png,
+        );
+        if (data == null) {
+          throw const FormatException('Could not encode layout image as PNG.');
+        }
+        return data.buffer.asUint8List();
+      } finally {
+        frame.image.dispose();
+      }
+    } finally {
+      codec.dispose();
+    }
   }
 
   /// Saves [layout] to the app documents directory, or deletes saved files when `null`.
