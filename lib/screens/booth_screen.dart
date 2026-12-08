@@ -45,6 +45,7 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
   bool _isInitializing = true;
   bool _isDetecting = false;
   bool _isDisposed = false;
+  bool _loggedFirstFrame = false;
   DateTime _lastInferenceAt = DateTime.fromMillisecondsSinceEpoch(0);
   String? _errorMessage;
 
@@ -147,12 +148,14 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
     await _stopStreamSafely();
     await _cameraController?.dispose();
 
-    // Desktop image streaming uses BGRA8888; Android uses YUV420/NV21, iOS BGRA8888.
-    final ImageFormatGroup? formatGroup = !kIsWeb && Platform.isAndroid
-        ? ImageFormatGroup.yuv420
-        : (!kIsWeb && (Platform.isIOS || Platform.isMacOS || Platform.isWindows || Platform.isLinux))
-            ? ImageFormatGroup.bgra8888
-            : null;
+    // Mobile (Android YUV420 / iOS NV12) uses YUV420 because camera_avfoundation
+    // does not populate bytesPerPixel on single-plane BGRA frames; desktop uses BGRA8888.
+    final ImageFormatGroup? formatGroup =
+        !kIsWeb && (Platform.isAndroid || Platform.isIOS)
+            ? ImageFormatGroup.yuv420
+            : (!kIsWeb && (Platform.isMacOS || Platform.isWindows || Platform.isLinux))
+                ? ImageFormatGroup.bgra8888
+                : null;
 
     final controller = CameraController(
       camera,
@@ -168,6 +171,7 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
     }
 
     _cameraController = controller;
+    _loggedFirstFrame = false;
     setState(() {
       _isInitializing = false;
       _faceBoxes = const [];
@@ -246,9 +250,46 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
         maxDim: maxDim,
       );
 
-      final faces = await detector.detectFacesFromCameraImage(
-        image,
+      final planes = <CameraPlane>[
+        for (final p in image.planes)
+          (
+            bytes: p.bytes,
+            rowStride: p.bytesPerRow,
+            pixelStride: p.bytesPerPixel ?? (image.planes.length == 1 ? 4 : 1),
+          ),
+      ];
+      final isBgra = image.format.group == ImageFormatGroup.bgra8888 ||
+          image.format.raw == 'BGRA' ||
+          (!kIsWeb && (Platform.isIOS || Platform.isMacOS || Platform.isWindows));
+      final frame = prepareCameraFrame(
+        width: image.width,
+        height: image.height,
+        planes: planes,
         rotation: rotation,
+        isBgra: isBgra,
+      );
+
+      if (!_loggedFirstFrame) {
+        _loggedFirstFrame = true;
+        _logger.info(
+          'Camera',
+          'Stream frame: ${image.width}x${image.height} '
+              'format=${image.format.group.name} planes=${image.planes.length} '
+              'rot=${rotation?.name ?? "none"} conv=${frame?.conversion.name ?? "null"}',
+        );
+      }
+
+      if (frame == null) {
+        _logger.warn(
+          'FaceDetect',
+          'Unsupported camera frame layout',
+          details: 'format=${image.format.group.name} planes=${image.planes.length}',
+        );
+        return;
+      }
+
+      final faces = await detector.detectFacesFromCameraFrame(
+        frame,
         mode: FaceDetectionMode.fast,
         maxDim: maxDim,
       );

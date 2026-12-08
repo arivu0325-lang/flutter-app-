@@ -11,8 +11,10 @@ class BoothSettings extends ChangeNotifier {
   /// Shared singleton used across screens.
   static final BoothSettings instance = BoothSettings();
 
+  /// iOS (`camera_avfoundation`) and Windows (`camera_desktop`) already mirror
+  /// front-camera stream frames; Android/macOS/Web need overlay mirroring.
   static bool get defaultMirrorFrontOverlay =>
-      kIsWeb || !Platform.isWindows;
+      kIsWeb || (!Platform.isWindows && !Platform.isIOS);
 
   String _eventTitle = 'Face Print Booth';
   int _countdownSeconds = 5;
