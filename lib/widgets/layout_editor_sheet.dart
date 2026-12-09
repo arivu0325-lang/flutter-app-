@@ -201,59 +201,71 @@ class _LayoutEditorSheetState extends State<LayoutEditorSheet> {
   Widget _buildEditorBody(BuildContext context, BoothLayoutConfig layout) {
     final theme = Theme.of(context);
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 340, maxWidth: 480),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border.all(color: theme.colorScheme.outlineVariant),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final previewMaxHeight =
+            (constraints.maxHeight * 0.46).clamp(160.0, 340.0);
+
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: previewMaxHeight,
+                  maxWidth: 480,
                 ),
-                // Always show the sample placeholder in layout setup (not the live photo).
-                child: FramedPhotoView(layout: layout),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                    ),
+                    // Always show the sample placeholder in layout setup (not the live photo).
+                    child: FramedPhotoView(layout: layout),
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        Center(
-          child: FilledButton.tonalIcon(
-            onPressed: _isLoading ? null : _pickLayout,
-            icon: _isLoading
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.photo_library_outlined),
-            label: const Text('Change Layout from Gallery'),
-          ),
-        ),
-        const SizedBox(height: 16),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Photo Zoom', style: theme.textTheme.titleSmall),
-                LayoutZoomControls(
-                  zoom: layout.photoZoom,
-                  onZoomChanged: (zoom) {
-                    widget.settings.setActiveLayout(
-                      layout.copyWith(photoZoom: zoom),
-                    );
-                  },
-                ),
-              ],
+            const SizedBox(height: 12),
+            Center(
+              child: FilledButton.tonalIcon(
+                onPressed: _isLoading ? null : _pickLayout,
+                icon: _isLoading
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.photo_library_outlined),
+                label: const Text('Change Layout from Gallery'),
+              ),
             ),
-          ),
-        ),
-      ],
+            const SizedBox(height: 12),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Photo Zoom', style: theme.textTheme.titleSmall),
+                    LayoutZoomControls(
+                      zoom: layout.photoZoom,
+                      onZoomChanged: (zoom) {
+                        widget.settings.setActiveLayout(
+                          layout.copyWith(photoZoom: zoom),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
