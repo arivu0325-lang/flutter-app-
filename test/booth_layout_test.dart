@@ -117,6 +117,30 @@ void main() {
       expect(margin.g, greaterThan(100));
       expect(margin.r, lessThan(50));
     });
+
+    test('applies photoZoom out without cropping the slot bounds', () {
+      final cardBytes = _createOpaqueCardPng();
+      final photoBytes = _createRedPhotoJpg();
+      final layout = LayoutCompositor.analyzeLayout(cardBytes)
+          .copyWith(photoZoom: 0.5);
+
+      final resultBytes = LayoutCompositor.composeSync(
+        photoBytes: photoBytes,
+        layout: layout,
+      );
+      final composed = img.decodeImage(resultBytes);
+      expect(composed, isNotNull);
+
+      // Center stays red photo.
+      final center = composed!.getPixel(50, 50);
+      expect(center.r, greaterThan(180));
+
+      // Edge inside slot (12, 14) is now uncovered by the 0.5x zoomed-out photo
+      // and reveals the teal background card.
+      final slotEdge = composed.getPixel(12, 14);
+      expect(slotEdge.g, greaterThan(100));
+      expect(slotEdge.r, lessThan(50));
+    });
   });
 
   group('PhotoPrinter with layout', () {
@@ -134,7 +158,8 @@ void main() {
   });
 
   group('PreviewScreen & LayoutEditorSheet integration', () {
-    testWidgets('places taken photo into chosen gallery layout and allows clearing',
+    testWidgets(
+        'uses placeholder in layout sheet, places taken photo in preview, and supports zoom in/out',
         (WidgetTester tester) async {
       final settings = BoothSettings();
       final logger = DevLogger();
@@ -166,13 +191,29 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(settings.hasActiveLayout, isTrue);
-      expect(find.byType(FramedPhotoView), findsWidgets);
+      // Layout sheet shows the placeholder (not the live taken photo) and zoom only.
+      expect(find.text('Photo Area'), findsOneWidget);
+      expect(find.text('Photo Zoom'), findsOneWidget);
+      expect(find.textContaining('Slot Width'), findsNothing);
+      expect(find.textContaining('Rounded Corners'), findsNothing);
 
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
 
       expect(find.text('Layout: Party Frame.png'), findsOneWidget);
       expect(find.byType(FramedPhotoView), findsOneWidget);
+
+      // Zoom In & Zoom Out controls work directly on PreviewScreen.
+      expect(find.text('100%'), findsOneWidget);
+      await tester.tap(find.byTooltip('Zoom In'));
+      await tester.pumpAndSettle();
+      expect(settings.activeLayout!.photoZoom, closeTo(1.1, 0.001));
+      expect(find.text('110%'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Zoom Out'));
+      await tester.pumpAndSettle();
+      expect(settings.activeLayout!.photoZoom, closeTo(1.0, 0.001));
+      expect(find.text('100%'), findsOneWidget);
 
       // Clear layout returns to plain photo.
       await tester.tap(find.byTooltip('Remove Layout'));

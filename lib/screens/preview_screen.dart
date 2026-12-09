@@ -9,6 +9,7 @@ import '../services/dev_logger.dart';
 import '../services/photo_printer.dart';
 import '../widgets/framed_photo_view.dart';
 import '../widgets/layout_editor_sheet.dart';
+import '../widgets/layout_zoom_controls.dart';
 
 /// Displays the captured photo (placed inside the active gallery layout when
 /// selected) and lets the user adjust layout, print, or retake.
@@ -52,7 +53,6 @@ class _PreviewScreenState extends State<PreviewScreen> {
       context,
       settings: _settings,
       logger: _logger,
-      previewPhotoBytes: widget.imageBytes,
       pickFromGallery: widget.pickLayoutFromGallery,
     );
   }
@@ -131,7 +131,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
                         ? Icons.dashboard_customize
                         : Icons.photo_library_outlined,
                   ),
-                  label: Text(activeLayout != null ? 'Edit Layout' : 'Layout'),
+                  label: Text(activeLayout != null ? 'Change Layout' : 'Layout'),
                 ),
             ],
           ),
@@ -178,6 +178,18 @@ class _PreviewScreenState extends State<PreviewScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (activeLayout != null) ...[
+                        LayoutZoomControls(
+                          zoom: activeLayout.photoZoom,
+                          enabled: !_isPrinting,
+                          onZoomChanged: (zoom) {
+                            _settings.setActiveLayout(
+                              activeLayout.copyWith(photoZoom: zoom),
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 4),
+                      ],
                       if (!_settings.kioskMode) ...[
                         Wrap(
                           spacing: 10,
@@ -196,15 +208,13 @@ class _PreviewScreenState extends State<PreviewScreen> {
                             ),
                             OutlinedButton.icon(
                               onPressed: _isPrinting ? null : _openLayoutSheet,
-                              icon: Icon(
-                                activeLayout != null
-                                    ? Icons.tune
-                                    : Icons.photo_library_outlined,
+                              icon: const Icon(
+                                Icons.photo_library_outlined,
                                 size: 18,
                               ),
                               label: Text(
                                 activeLayout != null
-                                    ? 'Change / Adjust'
+                                    ? 'Change Layout'
                                     : 'Choose from Gallery',
                               ),
                             ),

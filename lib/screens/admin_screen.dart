@@ -442,12 +442,12 @@ class _AdminPanelTabState extends State<_AdminPanelTab> {
                           ),
                           icon: Icon(
                             s.activeLayout != null
-                                ? Icons.tune
+                                ? Icons.zoom_in
                                 : Icons.photo_library_outlined,
                           ),
                           label: Text(
                             s.activeLayout != null
-                                ? 'Adjust / Change Layout'
+                                ? 'Change Layout / Zoom'
                                 : 'Choose from Gallery',
                           ),
                         ),

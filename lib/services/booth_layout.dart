@@ -138,7 +138,11 @@ class BoothLayoutConfig {
     required this.photoSlot,
     this.photoFit = PhotoSlotFit.cover,
     this.cornerRadiusFraction = 0.0,
+    this.photoZoom = 1.0,
   });
+
+  static const double minPhotoZoom = 0.5;
+  static const double maxPhotoZoom = 3.0;
 
   final Uint8List imageBytes;
   final int imageWidth;
@@ -150,6 +154,7 @@ class BoothLayoutConfig {
   final NormalizedRect photoSlot;
   final PhotoSlotFit photoFit;
   final double cornerRadiusFraction;
+  final double photoZoom;
 
   double get aspectRatio =>
       imageWidth > 0 && imageHeight > 0 ? imageWidth / imageHeight : 1.0;
@@ -165,6 +170,7 @@ class BoothLayoutConfig {
     NormalizedRect? photoSlot,
     PhotoSlotFit? photoFit,
     double? cornerRadiusFraction,
+    double? photoZoom,
   }) {
     return BoothLayoutConfig(
       imageBytes: imageBytes ?? this.imageBytes,
@@ -178,6 +184,8 @@ class BoothLayoutConfig {
       photoFit: photoFit ?? this.photoFit,
       cornerRadiusFraction:
           (cornerRadiusFraction ?? this.cornerRadiusFraction).clamp(0.0, 0.2),
+      photoZoom:
+          (photoZoom ?? this.photoZoom).clamp(minPhotoZoom, maxPhotoZoom),
     );
   }
 
@@ -191,6 +199,7 @@ class BoothLayoutConfig {
         'photoSlot': photoSlot.toJson(),
         'photoFit': photoFit.name,
         'cornerRadiusFraction': cornerRadiusFraction,
+        'photoZoom': photoZoom,
       };
 
   static BoothLayoutConfig fromMetadataJson(
@@ -224,6 +233,8 @@ class BoothLayoutConfig {
       cornerRadiusFraction:
           ((json['cornerRadiusFraction'] as num?)?.toDouble() ?? 0.0)
               .clamp(0.0, 0.2),
+      photoZoom: ((json['photoZoom'] as num?)?.toDouble() ?? 1.0)
+          .clamp(minPhotoZoom, maxPhotoZoom),
     );
   }
 }
@@ -236,6 +247,7 @@ class _ComposeRequest {
     required this.photoSlot,
     required this.photoFit,
     required this.cornerRadiusFraction,
+    required this.photoZoom,
     required this.maxOutputDimension,
   });
 
@@ -245,6 +257,7 @@ class _ComposeRequest {
   final NormalizedRect photoSlot;
   final PhotoSlotFit photoFit;
   final double cornerRadiusFraction;
+  final double photoZoom;
   final int maxOutputDimension;
 }
 
@@ -327,6 +340,7 @@ class LayoutCompositor {
         photoSlot: layout.photoSlot,
         photoFit: layout.photoFit,
         cornerRadiusFraction: layout.cornerRadiusFraction,
+        photoZoom: layout.photoZoom,
         maxOutputDimension: maxOutputDimension,
       ),
     );
@@ -346,6 +360,7 @@ class LayoutCompositor {
         photoSlot: layout.photoSlot,
         photoFit: layout.photoFit,
         cornerRadiusFraction: layout.cornerRadiusFraction,
+        photoZoom: layout.photoZoom,
         maxOutputDimension: maxOutputDimension,
       ),
     );
@@ -400,6 +415,7 @@ class LayoutCompositor {
       slotH: slotH,
       fit: req.photoFit,
       cornerRadiusFraction: req.cornerRadiusFraction,
+      photoZoom: req.photoZoom,
     );
 
     final drawX = slotX + ((slotW - renderedPhoto.width) ~/ 2);
@@ -430,55 +446,42 @@ class LayoutCompositor {
     required int slotH,
     required PhotoSlotFit fit,
     required double cornerRadiusFraction,
+    required double photoZoom,
   }) {
-    final photoRatio = photo.width / photo.height;
-    final slotRatio = slotW / slotH;
+    final clampedZoom = photoZoom.clamp(
+      BoothLayoutConfig.minPhotoZoom,
+      BoothLayoutConfig.maxPhotoZoom,
+    );
+    final baseScale = fit == PhotoSlotFit.cover
+        ? math.max(slotW / photo.width, slotH / photo.height)
+        : math.min(slotW / photo.width, slotH / photo.height);
+    final effectiveScale = baseScale * clampedZoom;
 
-    late final img.Image fitted;
-    if (fit == PhotoSlotFit.cover) {
-      // Scale to cover slot completely, then center-crop to exact slotW x slotH.
-      int resizeW;
-      int resizeH;
-      if (photoRatio > slotRatio) {
-        resizeH = slotH;
-        resizeW = math.max(slotW, (slotH * photoRatio).round());
-      } else {
-        resizeW = slotW;
-        resizeH = math.max(slotH, (slotW / photoRatio).round());
-      }
-      final resized = img.copyResize(
-        photo,
-        width: resizeW,
-        height: resizeH,
-        interpolation: img.Interpolation.linear,
-      );
-      final cropX = math.max(0, (resized.width - slotW) ~/ 2);
-      final cropY = math.max(0, (resized.height - slotH) ~/ 2);
-      fitted = img.copyCrop(
-        resized,
-        x: cropX,
-        y: cropY,
-        width: math.min(slotW, resized.width - cropX),
-        height: math.min(slotH, resized.height - cropY),
-      );
-    } else {
-      // Contain: preserve full photo inside slotW x slotH.
-      int targetW;
-      int targetH;
-      if (photoRatio > slotRatio) {
-        targetW = slotW;
-        targetH = math.max(1, (slotW / photoRatio).round());
-      } else {
-        targetH = slotH;
-        targetW = math.max(1, (slotH * photoRatio).round());
-      }
-      fitted = img.copyResize(
-        photo,
-        width: targetW,
-        height: targetH,
-        interpolation: img.Interpolation.linear,
-      );
-    }
+    final scaledW = math.max(1, (photo.width * effectiveScale).round());
+    final scaledH = math.max(1, (photo.height * effectiveScale).round());
+    final resized = img.copyResize(
+      photo,
+      width: scaledW,
+      height: scaledH,
+      interpolation: img.Interpolation.linear,
+    );
+
+    final cropX = math.max(0, (resized.width - slotW) ~/ 2);
+    final cropY = math.max(0, (resized.height - slotH) ~/ 2);
+    final cropW = math.min(slotW, resized.width - cropX);
+    final cropH = math.min(slotH, resized.height - cropY);
+    final fitted = (cropX == 0 &&
+            cropY == 0 &&
+            cropW == resized.width &&
+            cropH == resized.height)
+        ? resized
+        : img.copyCrop(
+            resized,
+            x: cropX,
+            y: cropY,
+            width: cropW,
+            height: cropH,
+          );
 
     final rgba = fitted.numChannels == 4
         ? fitted

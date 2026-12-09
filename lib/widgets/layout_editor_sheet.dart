@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
@@ -8,15 +6,14 @@ import '../services/booth_settings.dart';
 import '../services/dev_logger.dart';
 import '../services/layout_picker_service.dart';
 import 'framed_photo_view.dart';
+import 'layout_zoom_controls.dart';
 
-/// Opens the modal Layout Picker & Placement Editor sheet so the user can pick
-/// a layout from the iPad/device gallery and customize how the taken photo
-/// fits inside it.
+/// Opens the modal Layout Picker sheet so the user can choose a layout from the
+/// iPad/device gallery and adjust photo zoom.
 Future<void> showLayoutEditorSheet(
   BuildContext context, {
   BoothSettings? settings,
   DevLogger? logger,
-  Uint8List? previewPhotoBytes,
   Future<BoothLayoutConfig?> Function()? pickFromGallery,
 }) {
   return showModalBottomSheet<void>(
@@ -25,31 +22,28 @@ Future<void> showLayoutEditorSheet(
     useSafeArea: true,
     showDragHandle: true,
     builder: (_) => FractionallySizedBox(
-      heightFactor: 0.9,
+      heightFactor: 0.85,
       child: LayoutEditorSheet(
         settings: settings ?? BoothSettings.instance,
         logger: logger ?? DevLogger.instance,
-        previewPhotoBytes: previewPhotoBytes,
         pickFromGallery: pickFromGallery,
       ),
     ),
   );
 }
 
-/// Interactive sheet for choosing a gallery layout image and configuring
-/// where and how captured photos are placed inside the layout.
+/// Modal sheet for choosing a layout image from the gallery and adjusting
+/// only photo zoom (zoom in / zoom out) using a placeholder preview.
 class LayoutEditorSheet extends StatefulWidget {
   const LayoutEditorSheet({
     super.key,
     required this.settings,
     required this.logger,
-    this.previewPhotoBytes,
     this.pickFromGallery,
   });
 
   final BoothSettings settings;
   final DevLogger logger;
-  final Uint8List? previewPhotoBytes;
   final Future<BoothLayoutConfig?> Function()? pickFromGallery;
 
   @override
@@ -91,10 +85,6 @@ class _LayoutEditorSheetState extends State<LayoutEditorSheet> {
         setState(() => _isLoading = false);
       }
     }
-  }
-
-  void _updateLayout(BoothLayoutConfig next) {
-    widget.settings.setActiveLayout(next);
   }
 
   @override
@@ -174,9 +164,8 @@ class _LayoutEditorSheetState extends State<LayoutEditorSheet> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Pick a PNG frame with a transparent cutout or any background '
-                'layout from your iPad Photos gallery. Every captured photo will '
-                'be placed inside it automatically.',
+                'Pick a frame or background layout from your iPad Photos gallery. '
+                'Captured photos will be placed into the layout automatically.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -211,7 +200,6 @@ class _LayoutEditorSheetState extends State<LayoutEditorSheet> {
 
   Widget _buildEditorBody(BuildContext context, BoothLayoutConfig layout) {
     final theme = Theme.of(context);
-    final slot = layout.photoSlot;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -225,162 +213,39 @@ class _LayoutEditorSheetState extends State<LayoutEditorSheet> {
                 decoration: BoxDecoration(
                   border: Border.all(color: theme.colorScheme.outlineVariant),
                 ),
-                child: FramedPhotoView(
-                  layout: layout,
-                  photoBytes: widget.previewPhotoBytes,
-                  showSlotOutline: true,
-                  onSlotChanged: (nextSlot) {
-                    _updateLayout(layout.copyWith(photoSlot: nextSlot));
-                  },
-                ),
+                // Always show the sample placeholder in layout setup (not the live photo).
+                child: FramedPhotoView(layout: layout),
               ),
             ),
           ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Drag the teal box to move the photo, or drag the corner handle to resize.',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-          textAlign: TextAlign.center,
         ),
         const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          alignment: WrapAlignment.center,
-          children: [
-            FilledButton.tonalIcon(
-              onPressed: _isLoading ? null : _pickLayout,
-              icon: _isLoading
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.photo_library_outlined),
-              label: const Text('Change Layout from Gallery'),
-            ),
-            if (layout.detectedCutout != null)
-              ActionChip(
-                avatar: const Icon(Icons.auto_fix_high, size: 18),
-                label: const Text('Auto Cutout'),
-                onPressed: () {
-                  _updateLayout(
-                    layout.copyWith(
-                      placementMode: LayoutPlacementMode.behindLayout,
-                      photoSlot: layout.detectedCutout,
-                    ),
-                  );
-                },
-              ),
-            ActionChip(
-              avatar: const Icon(Icons.crop_free, size: 18),
-              label: const Text('Centered Card'),
-              onPressed: () {
-                _updateLayout(
-                  layout.copyWith(photoSlot: NormalizedRect.centeredCard),
-                );
-              },
-            ),
-            ActionChip(
-              avatar: const Icon(Icons.fullscreen, size: 18),
-              label: const Text('Full Frame'),
-              onPressed: () {
-                _updateLayout(
-                  layout.copyWith(photoSlot: NormalizedRect.fullFrame),
-                );
-              },
-            ),
-          ],
+        Center(
+          child: FilledButton.tonalIcon(
+            onPressed: _isLoading ? null : _pickLayout,
+            icon: _isLoading
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.photo_library_outlined),
+            label: const Text('Change Layout from Gallery'),
+          ),
         ),
         const SizedBox(height: 16),
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Placement Layer', style: theme.textTheme.titleSmall),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<LayoutPlacementMode>(
-                    segments: [
-                      for (final mode in LayoutPlacementMode.values)
-                        ButtonSegment(
-                          value: mode,
-                          label: Text(mode.label),
-                        ),
-                    ],
-                    selected: {layout.placementMode},
-                    onSelectionChanged: (selected) {
-                      _updateLayout(
-                        layout.copyWith(placementMode: selected.first),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  layout.placementMode.description,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text('Photo Fit', style: theme.textTheme.titleSmall),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<PhotoSlotFit>(
-                    segments: [
-                      for (final fit in PhotoSlotFit.values)
-                        ButtonSegment(
-                          value: fit,
-                          label: Text(fit.label),
-                        ),
-                    ],
-                    selected: {layout.photoFit},
-                    onSelectionChanged: (selected) {
-                      _updateLayout(layout.copyWith(photoFit: selected.first));
-                    },
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text('Slot Width: ${(slot.width * 100).round()}%'),
-                Slider(
-                  value: slot.width,
-                  min: 0.15,
-                  max: 1.0,
-                  onChanged: (value) {
-                    _updateLayout(
-                      layout.copyWith(photoSlot: slot.copyWith(width: value)),
-                    );
-                  },
-                ),
-                Text('Slot Height: ${(slot.height * 100).round()}%'),
-                Slider(
-                  value: slot.height,
-                  min: 0.15,
-                  max: 1.0,
-                  onChanged: (value) {
-                    _updateLayout(
-                      layout.copyWith(photoSlot: slot.copyWith(height: value)),
-                    );
-                  },
-                ),
-                Text(
-                  'Rounded Corners: ${(layout.cornerRadiusFraction * 100).round()}%',
-                ),
-                Slider(
-                  value: layout.cornerRadiusFraction,
-                  min: 0.0,
-                  max: 0.2,
-                  onChanged: (value) {
-                    _updateLayout(
-                      layout.copyWith(cornerRadiusFraction: value),
+                Text('Photo Zoom', style: theme.textTheme.titleSmall),
+                LayoutZoomControls(
+                  zoom: layout.photoZoom,
+                  onZoomChanged: (zoom) {
+                    widget.settings.setActiveLayout(
+                      layout.copyWith(photoZoom: zoom),
                     );
                   },
                 ),
