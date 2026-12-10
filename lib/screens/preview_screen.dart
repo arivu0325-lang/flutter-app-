@@ -82,14 +82,51 @@ class _PreviewScreenState extends State<PreviewScreen> {
     }
   }
 
-  Widget _buildPaperSizeSelector() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+  Widget _buildPaperSizeSelector({bool expanded = false}) {
+    if (expanded) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.description_outlined, size: 18),
+              SizedBox(width: 8),
+              Text('Paper size'),
+            ],
+          ),
+          const SizedBox(height: 6),
+          DropdownButton<PrintPaperSize>(
+            isExpanded: true,
+            value: _selectedPaperSize,
+            onChanged: _isPrinting
+                ? null
+                : (size) {
+                    if (size != null) {
+                      setState(() => _selectedPaperSize = size);
+                    }
+                  },
+            items: PrintPaperSize.values
+                .map(
+                  (size) => DropdownMenuItem(
+                    value: size,
+                    child: Text(size.label),
+                  ),
+                )
+                .toList(),
+          ),
+        ],
+      );
+    }
+
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      runSpacing: 4,
       children: [
         const Icon(Icons.description_outlined, size: 18),
-        const SizedBox(width: 8),
         const Text('Paper size:'),
-        const SizedBox(width: 12),
         DropdownButton<PrintPaperSize>(
           value: _selectedPaperSize,
           onChanged: _isPrinting
@@ -200,7 +237,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            _buildPaperSizeSelector(),
+                            _buildPaperSizeSelector(expanded: true),
                             const SizedBox(height: 20),
                             _buildPrintButton(),
                             const SizedBox(height: 12),

@@ -608,7 +608,10 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
           ),
           style: isHorizontal
               ? OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 16,
+                  ),
                 )
               : null,
         );
@@ -625,7 +628,10 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
           label: const Text('Capture Now'),
           style: isHorizontal
               ? FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 18),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 18,
+                  ),
                 )
               : null,
         );
@@ -636,7 +642,7 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
               Expanded(child: previewPane),
               if (!_settings.kioskMode)
                 Container(
-                  width: 220,
+                  width: 232,
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
                     color: theme.colorScheme.surfaceContainerHighest
