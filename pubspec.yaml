@@ -18,6 +18,9 @@ dependencies:
   pdf: ^3.13.1
   printing: ^5.15.1
 
+dependency_overrides:
+  camera_avfoundation: 0.11.0+1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
