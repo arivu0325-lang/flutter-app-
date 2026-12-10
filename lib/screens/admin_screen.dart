@@ -8,8 +8,6 @@ import 'package:flutter/services.dart';
 import '../services/booth_settings.dart';
 import '../services/dev_logger.dart';
 import '../services/photo_printer.dart';
-import '../widgets/framed_photo_view.dart';
-import '../widgets/layout_editor_sheet.dart';
 
 /// Prompts for the admin PIN when [BoothSettings.requireAdminPin] is enabled.
 ///
@@ -369,98 +367,6 @@ class _AdminPanelTabState extends State<_AdminPanelTab> {
                         s.setKioskMode(value);
                         log.info('Admin', 'Kiosk mode ${value ? "enabled" : "disabled"}');
                       },
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Photo Layout', style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 8),
-                    if (s.activeLayout == null)
-                      Text(
-                        'No layout selected. Choose a frame or background from your iPad gallery to place captured photos inside it.',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      )
-                    else
-                      Row(
-                        children: [
-                          SizedBox(
-                            width: 84,
-                            height: 84,
-                            child: Center(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
-                                child: FramedPhotoView(
-                                  layout: s.activeLayout!,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  s.activeLayout!.name,
-                                  style: theme.textTheme.titleSmall,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '${s.activeLayout!.imageWidth} × ${s.activeLayout!.imageHeight} • '
-                                  '${s.activeLayout!.placementMode.label}',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 8,
-                      children: [
-                        FilledButton.tonalIcon(
-                          onPressed: () => showLayoutEditorSheet(
-                            context,
-                            settings: s,
-                            logger: log,
-                          ),
-                          icon: Icon(
-                            s.activeLayout != null
-                                ? Icons.zoom_in
-                                : Icons.photo_library_outlined,
-                          ),
-                          label: Text(
-                            s.activeLayout != null
-                                ? 'Change Layout / Zoom'
-                                : 'Choose from Gallery',
-                          ),
-                        ),
-                        if (s.activeLayout != null)
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              s.clearActiveLayout();
-                              log.info('Admin', 'Removed active photo layout');
-                            },
-                            icon: const Icon(Icons.delete_outline),
-                            label: const Text('Remove'),
-                          ),
-                      ],
                     ),
                   ],
                 ),
