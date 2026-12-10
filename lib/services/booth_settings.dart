@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'booth_layout.dart';
+import 'layout_picker_service.dart';
 import 'photo_printer.dart';
 
 /// Runtime-configurable booth and developer settings managed via the Admin Panel.
@@ -27,6 +30,8 @@ class BoothSettings extends ChangeNotifier {
   bool _requireAdminPin = true;
   String _adminPin = '1234';
   bool _verboseDetectionLogs = false;
+  BoothLayoutConfig? _activeLayout;
+  bool _layoutLoaded = false;
 
   String get eventTitle => _eventTitle;
   int get countdownSeconds => _countdownSeconds;
@@ -40,6 +45,8 @@ class BoothSettings extends ChangeNotifier {
   bool get requireAdminPin => _requireAdminPin;
   String get adminPin => _adminPin;
   bool get verboseDetectionLogs => _verboseDetectionLogs;
+  BoothLayoutConfig? get activeLayout => _activeLayout;
+  bool get hasActiveLayout => _activeLayout != null;
 
   void setEventTitle(String value) {
     final trimmed = value.trim();
@@ -119,6 +126,35 @@ class BoothSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Sets or clears the active photo layout (persisting to disk by default).
+  void setActiveLayout(BoothLayoutConfig? layout, {bool persist = true}) {
+    _activeLayout = layout;
+    _layoutLoaded = true;
+    notifyListeners();
+    if (persist) {
+      unawaited(LayoutPickerService.saveLayout(layout));
+    }
+  }
+
+  void clearActiveLayout({bool persist = true}) =>
+      setActiveLayout(null, persist: persist);
+
+  /// Persists the current [_activeLayout] to disk (e.g., after a gesture ends).
+  void persistActiveLayout() {
+    unawaited(LayoutPickerService.saveLayout(_activeLayout));
+  }
+
+  /// Loads any previously saved gallery layout once at app startup.
+  Future<void> loadPersistedLayout() async {
+    if (_layoutLoaded) return;
+    _layoutLoaded = true;
+    final saved = await LayoutPickerService.loadSavedLayout();
+    if (saved != null && _activeLayout == null) {
+      _activeLayout = saved;
+      notifyListeners();
+    }
+  }
+
   /// Restores all booth settings to factory defaults (keeps current PIN unless [resetPin] is true).
   void resetToDefaults({bool resetPin = false}) {
     _eventTitle = 'Face Print Booth';
@@ -131,6 +167,8 @@ class BoothSettings extends ChangeNotifier {
     _defaultPaperSize = PrintPaperSize.photo4x6;
     _requireAdminPin = true;
     _verboseDetectionLogs = false;
+    _activeLayout = null;
+    unawaited(LayoutPickerService.saveLayout(null));
     if (resetPin) {
       _adminPin = '1234';
     }

@@ -12,6 +12,7 @@ import '../services/booth_settings.dart';
 import '../services/countdown_controller.dart';
 import '../services/dev_logger.dart';
 import '../widgets/face_overlay_painter.dart';
+import '../widgets/layout_editor_sheet.dart';
 import 'admin_screen.dart';
 import 'preview_screen.dart';
 
@@ -68,6 +69,7 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
       },
     );
     _logger.info('App', 'BoothScreen initialized');
+    unawaited(_settings.loadPersistedLayout());
     _initialize();
   }
 
@@ -363,6 +365,7 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
           builder: (_) => PreviewScreen(
             imageBytes: bytes,
             initialPaperSize: _settings.defaultPaperSize,
+            settings: _settings,
             logger: _logger,
           ),
         ),
@@ -394,6 +397,24 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
     );
     setState(() => _isInitializing = true);
     await _startCamera(nextCamera);
+  }
+
+  Future<void> _openLayoutPicker() async {
+    if (_countdown.status == BoothStatus.capturing) return;
+
+    await _stopStreamSafely();
+    _countdown.reset();
+
+    if (!mounted) return;
+    await showLayoutEditorSheet(
+      context,
+      settings: _settings,
+      logger: _logger,
+    );
+
+    if (mounted && !_isDisposed) {
+      await _startStreamSafely();
+    }
   }
 
   Future<void> _openAdminPanel() async {
@@ -463,6 +484,16 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
           child: Text(_settings.eventTitle),
         ),
         actions: [
+          if (!_settings.kioskMode)
+            IconButton(
+              icon: Icon(
+                _settings.hasActiveLayout
+                    ? Icons.dashboard_customize
+                    : Icons.dashboard_customize_outlined,
+              ),
+              tooltip: 'Photo Layout (Gallery)',
+              onPressed: _openLayoutPicker,
+            ),
           if (_cameras.length > 1)
             IconButton(
               icon: const Icon(Icons.cameraswitch_outlined),
@@ -582,6 +613,43 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
                           seconds: _countdown.secondsRemaining,
                         ),
                       ),
+                    if (_settings.hasActiveLayout)
+                      Positioned(
+                        left: 12,
+                        bottom: 12,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.72),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: Colors.tealAccent.withValues(alpha: 0.65),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.dashboard_customize,
+                                size: 14,
+                                color: Colors.tealAccent,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Layout: ${_settings.activeLayout!.name}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     if (_countdown.status == BoothStatus.capturing)
                       Container(
                         color: Colors.black54,
@@ -594,6 +662,26 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
               ),
             ),
           ),
+        );
+
+        final layoutButton = OutlinedButton.icon(
+          onPressed: _countdown.status == BoothStatus.capturing
+              ? null
+              : _openLayoutPicker,
+          icon: Icon(
+            _settings.hasActiveLayout
+                ? Icons.dashboard_customize
+                : Icons.photo_library_outlined,
+          ),
+          label: Text(_settings.hasActiveLayout ? 'Layout Active' : 'Layout'),
+          style: isHorizontal
+              ? OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 16,
+                  ),
+                )
+              : null,
         );
 
         final pauseButton = OutlinedButton.icon(
@@ -660,6 +748,8 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
                           captureButton,
                           const SizedBox(height: 12),
                           pauseButton,
+                          const SizedBox(height: 12),
+                          layoutButton,
                         ],
                       ),
                     ),
@@ -680,6 +770,7 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
                   runSpacing: 8,
                   alignment: WrapAlignment.center,
                   children: [
+                    layoutButton,
                     pauseButton,
                     captureButton,
                   ],
