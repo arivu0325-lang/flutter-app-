@@ -6,6 +6,7 @@ import 'package:face_print_booth/services/booth_settings.dart';
 import 'package:face_print_booth/services/dev_logger.dart';
 import 'package:face_print_booth/services/photo_printer.dart';
 import 'package:face_print_booth/widgets/framed_photo_view.dart';
+import 'package:face_print_booth/widgets/layout_editor_sheet.dart';
 import 'package:face_print_booth/widgets/layout_zoom_controls.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -221,7 +222,7 @@ void main() {
 
   group('PreviewScreen & LayoutEditorSheet integration', () {
     testWidgets(
-        'uses placeholder in layout sheet, places taken photo in preview, and supports zoom in/out',
+        'shows taken photo in layout sheet, supports finger zoom in/out, drag, and place adjustment',
         (WidgetTester tester) async {
       final settings = BoothSettings();
       final logger = DevLogger();
@@ -253,11 +254,81 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(settings.hasActiveLayout, isTrue);
-      // Layout sheet shows the placeholder (not the live taken photo) and zoom only.
-      expect(find.text('Photo Area'), findsOneWidget);
-      expect(find.text('Photo Zoom'), findsOneWidget);
-      expect(find.textContaining('Slot Width'), findsNothing);
-      expect(find.textContaining('Rounded Corners'), findsNothing);
+      // Layout sheet displays the taken photo (not the placeholder) and mode switch.
+      expect(find.text('Photo Area'), findsNothing);
+      expect(find.text('Zoom & Move Photo'), findsOneWidget);
+      expect(find.text('Adjust Place'), findsOneWidget);
+
+      final sheetPreview = find.descendant(
+        of: find.byType(LayoutEditorSheet),
+        matching: find.byType(FramedPhotoView),
+      );
+      expect(sheetPreview, findsOneWidget);
+
+      // 1-finger drag moves the taken photo inside the Layout sheet.
+      await tester.drag(sheetPreview, const Offset(24, -18));
+      await tester.pumpAndSettle();
+      expect(settings.activeLayout!.photoOffsetX, greaterThan(0.0));
+      expect(settings.activeLayout!.photoOffsetY, lessThan(0.0));
+
+      // 2-finger pinch-in zooms OUT the taken photo inside the Layout sheet.
+      final sheetCenter = tester.getCenter(sheetPreview);
+      final zOut1 = await tester.startGesture(sheetCenter - const Offset(50, 0));
+      final zOut2 = await tester.startGesture(sheetCenter + const Offset(50, 0));
+      await tester.pump();
+      await zOut1.moveBy(const Offset(18, 0));
+      await zOut2.moveBy(const Offset(-18, 0));
+      await tester.pump();
+      await zOut1.moveBy(const Offset(12, 0));
+      await zOut2.moveBy(const Offset(-12, 0));
+      await tester.pump();
+      await zOut1.up();
+      await zOut2.up();
+      await tester.pumpAndSettle();
+      expect(settings.activeLayout!.photoZoom, lessThan(1.0));
+
+      // 2-finger pinch-out zooms IN the taken photo inside the Layout sheet.
+      final zoomBeforeIn = settings.activeLayout!.photoZoom;
+      final zIn1 = await tester.startGesture(sheetCenter - const Offset(15, 0));
+      final zIn2 = await tester.startGesture(sheetCenter + const Offset(15, 0));
+      await tester.pump();
+      await zIn1.moveBy(const Offset(-20, 0));
+      await zIn2.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await zIn1.moveBy(const Offset(-20, 0));
+      await zIn2.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await zIn1.up();
+      await zIn2.up();
+      await tester.pumpAndSettle();
+      expect(settings.activeLayout!.photoZoom, greaterThan(zoomBeforeIn));
+
+      // Switch to Adjust Place mode and drag the photo slot box.
+      await tester.tap(find.text('Adjust Place'));
+      await tester.pumpAndSettle();
+      expect(find.text('Drag to move'), findsOneWidget);
+      expect(find.text('Centered'), findsOneWidget);
+      expect(find.text('Full Frame'), findsOneWidget);
+
+      final slotBefore = settings.activeLayout!.photoSlot;
+      await tester.drag(find.text('Drag to move'), const Offset(20, 15));
+      await tester.pumpAndSettle();
+      expect(settings.activeLayout!.photoSlot.left, greaterThan(slotBefore.left));
+      expect(settings.activeLayout!.photoSlot.top, greaterThan(slotBefore.top));
+
+      // Reset photo transform back to 100% before Done for preview checks.
+      await tester.tap(find.text('Zoom & Move Photo'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.descendant(
+            of: find.byType(LayoutEditorSheet),
+            matching: find.byType(LayoutZoomControls),
+          ),
+          matching: find.byType(TextButton),
+        ),
+      );
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
@@ -307,6 +378,34 @@ void main() {
 
       expect(settings.hasActiveLayout, isFalse);
       expect(find.text('Layout: None (Plain photo)'), findsOneWidget);
+    });
+
+    testWidgets(
+        'LayoutEditorSheet falls back to placeholder when opened before capture',
+        (WidgetTester tester) async {
+      final settings = BoothSettings()
+        ..setActiveLayout(
+          LayoutCompositor.analyzeLayout(
+            _createTransparentFramePng(),
+            name: 'Pre-capture Frame.png',
+          ),
+          persist: false,
+        );
+      final logger = DevLogger();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LayoutEditorSheet(
+              settings: settings,
+              logger: logger,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Photo Area'), findsOneWidget);
     });
 
     testWidgets(

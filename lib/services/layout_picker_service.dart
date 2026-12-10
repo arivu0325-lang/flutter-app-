@@ -15,6 +15,8 @@ class LayoutPickerService {
 
   static const String _imageFileName = 'active_booth_layout.bin';
   static const String _metaFileName = 'active_booth_layout.json';
+  static Uint8List? _lastSavedImageBytes;
+  static Future<void>? _pendingSave;
 
   /// Opens the platform gallery picker (PHPicker on iPadOS/iOS, Photo Picker on
   /// Android, file dialog on desktop) and analyzes the chosen layout image.
@@ -73,19 +75,31 @@ class LayoutPickerService {
   }
 
   /// Saves [layout] to the app documents directory, or deletes saved files when `null`.
-  static Future<void> saveLayout(BoothLayoutConfig? layout) async {
+  static Future<void> saveLayout(BoothLayoutConfig? layout) {
+    final future = (_pendingSave ?? Future<void>.value()).then(
+      (_) => _saveLayoutSequential(layout),
+    );
+    _pendingSave = future;
+    return future;
+  }
+
+  static Future<void> _saveLayoutSequential(BoothLayoutConfig? layout) async {
     try {
       final dir = await getApplicationDocumentsDirectory();
       final imageFile = File('${dir.path}${Platform.pathSeparator}$_imageFileName');
       final metaFile = File('${dir.path}${Platform.pathSeparator}$_metaFileName');
 
       if (layout == null) {
+        _lastSavedImageBytes = null;
         if (await imageFile.exists()) await imageFile.delete();
         if (await metaFile.exists()) await metaFile.delete();
         return;
       }
 
-      await imageFile.writeAsBytes(layout.imageBytes, flush: true);
+      if (!identical(_lastSavedImageBytes, layout.imageBytes)) {
+        await imageFile.writeAsBytes(layout.imageBytes, flush: true);
+        _lastSavedImageBytes = layout.imageBytes;
+      }
       await metaFile.writeAsString(
         jsonEncode(layout.toMetadataJson()),
         flush: true,
@@ -114,6 +128,7 @@ class LayoutPickerService {
       if (decoded is! Map<String, dynamic>) {
         return null;
       }
+      _lastSavedImageBytes = bytes;
       return BoothLayoutConfig.fromMetadataJson(decoded, bytes);
     } on MissingPluginException {
       return null;

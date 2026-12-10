@@ -55,6 +55,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
       context,
       settings: _settings,
       logger: _logger,
+      previewPhotoBytes: widget.imageBytes,
       pickFromGallery: widget.pickLayoutFromGallery,
     );
   }
@@ -172,8 +173,12 @@ class _PreviewScreenState extends State<PreviewScreen> {
                                               photoOffsetX: offset.dx,
                                               photoOffsetY: offset.dy,
                                             ),
+                                            persist: false,
                                           );
                                         },
+                                  onTransformGestureEnd: _isPrinting
+                                      ? null
+                                      : _settings.persistActiveLayout,
                                 )
                               : PinchPanPhotoBox(
                                   zoom: _normalZoom,
@@ -187,10 +192,15 @@ class _PreviewScreenState extends State<PreviewScreen> {
                                             _normalOffset = offset;
                                           });
                                         },
-                                  child: Image.memory(
-                                    widget.imageBytes,
-                                    fit: BoxFit.contain,
-                                    gaplessPlayback: true,
+                                  child: SizedBox.expand(
+                                    child: FittedBox(
+                                      fit: BoxFit.contain,
+                                      clipBehavior: Clip.none,
+                                      child: Image.memory(
+                                        widget.imageBytes,
+                                        gaplessPlayback: true,
+                                      ),
+                                    ),
                                   ),
                                 ),
                         ),

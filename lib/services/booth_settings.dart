@@ -139,6 +139,11 @@ class BoothSettings extends ChangeNotifier {
   void clearActiveLayout({bool persist = true}) =>
       setActiveLayout(null, persist: persist);
 
+  /// Persists the current [_activeLayout] to disk (e.g., after a gesture ends).
+  void persistActiveLayout() {
+    unawaited(LayoutPickerService.saveLayout(_activeLayout));
+  }
+
   /// Loads any previously saved gallery layout once at app startup.
   Future<void> loadPersistedLayout() async {
     if (_layoutLoaded) return;

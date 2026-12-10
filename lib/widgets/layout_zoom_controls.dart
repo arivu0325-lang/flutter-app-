@@ -22,6 +22,10 @@ class LayoutZoomControls extends StatelessWidget {
   final bool enabled;
 
   static const double _step = 0.1;
+  static final int _sliderDivisions =
+      ((BoothLayoutConfig.maxPhotoZoom - BoothLayoutConfig.minPhotoZoom) /
+              _step)
+          .round();
 
   double _clampZoom(double value) => value.clamp(
         BoothLayoutConfig.minPhotoZoom,
@@ -53,7 +57,7 @@ class LayoutZoomControls extends StatelessWidget {
             value: _clampZoom(zoom),
             min: BoothLayoutConfig.minPhotoZoom,
             max: BoothLayoutConfig.maxPhotoZoom,
-            divisions: 25,
+            divisions: _sliderDivisions,
             label: '$percent%',
             onChanged: enabled ? onZoomChanged : null,
           ),
@@ -65,17 +69,20 @@ class LayoutZoomControls extends StatelessWidget {
               : null,
           icon: const Icon(Icons.zoom_in),
         ),
-        TextButton(
-          onPressed: canReset
-              ? () {
-                  if (onReset != null) {
-                    onReset!();
-                  } else {
-                    onZoomChanged(1.0);
+        Tooltip(
+          message: canReset ? 'Reset Zoom & Position' : 'Current Zoom',
+          child: TextButton(
+            onPressed: canReset
+                ? () {
+                    if (onReset != null) {
+                      onReset!();
+                    } else {
+                      onZoomChanged(1.0);
+                    }
                   }
-                }
-              : null,
-          child: Text(isMoved && !isZoomModified ? 'Center' : '$percent%'),
+                : null,
+            child: Text(isMoved && !isZoomModified ? 'Center' : '$percent%'),
+          ),
         ),
       ],
     );

@@ -143,10 +143,10 @@ class BoothLayoutConfig {
     this.photoOffsetY = 0.0,
   });
 
-  static const double minPhotoZoom = 0.5;
-  static const double maxPhotoZoom = 3.0;
-  static const double minPhotoOffset = -1.0;
-  static const double maxPhotoOffset = 1.0;
+  static const double minPhotoZoom = 0.3;
+  static const double maxPhotoZoom = 4.0;
+  static const double minPhotoOffset = -1.5;
+  static const double maxPhotoOffset = 1.5;
 
   final Uint8List imageBytes;
   final int imageWidth;
