@@ -266,7 +266,7 @@ void main() {
       expect(sheetPreview, findsOneWidget);
 
       // 1-finger drag moves the taken photo inside the Layout sheet.
-      await tester.drag(sheetPreview, const Offset(24, -18));
+      await tester.drag(sheetPreview, const Offset(60, -40));
       await tester.pumpAndSettle();
       expect(settings.activeLayout!.photoOffsetX, greaterThan(0.0));
       expect(settings.activeLayout!.photoOffsetY, lessThan(0.0));
@@ -311,7 +311,7 @@ void main() {
       expect(find.text('Full Frame'), findsOneWidget);
 
       final slotBefore = settings.activeLayout!.photoSlot;
-      await tester.drag(find.text('Drag to move'), const Offset(20, 15));
+      await tester.drag(find.text('Drag to move'), const Offset(45, 35));
       await tester.pumpAndSettle();
       expect(settings.activeLayout!.photoSlot.left, greaterThan(slotBefore.left));
       expect(settings.activeLayout!.photoSlot.top, greaterThan(slotBefore.top));
@@ -350,7 +350,7 @@ void main() {
 
       // 1-finger drag moves the taken photo inside the layout.
       final layoutView = find.byType(FramedPhotoView);
-      await tester.drag(layoutView, const Offset(30, -20));
+      await tester.drag(layoutView, const Offset(55, -35));
       await tester.pumpAndSettle();
       expect(settings.activeLayout!.photoOffsetX, greaterThan(0.0));
       expect(settings.activeLayout!.photoOffsetY, lessThan(0.0));
@@ -430,7 +430,7 @@ void main() {
       expect(find.text('100%'), findsOneWidget);
 
       // 1-finger drag moves normal photo and reveals Center reset button.
-      await tester.drag(photoBox, const Offset(20, 10));
+      await tester.drag(photoBox, const Offset(60, 30));
       await tester.pumpAndSettle();
       expect(find.text('Center'), findsOneWidget);
 
