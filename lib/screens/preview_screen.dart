@@ -38,6 +38,8 @@ class _PreviewScreenState extends State<PreviewScreen> {
   late final BoothSettings _settings;
   late final DevLogger _logger;
   bool _isPrinting = false;
+  double _normalZoom = 1.0;
+  Offset _normalOffset = Offset.zero;
 
   @override
   void initState() {
@@ -72,6 +74,8 @@ class _PreviewScreenState extends State<PreviewScreen> {
         widget.imageBytes,
         paperSize: _selectedPaperSize,
         layout: activeLayout,
+        photoZoom: _normalZoom,
+        photoOffset: _normalOffset,
       );
       if (printed) {
         _logger.recordPrintCompleted();
@@ -113,6 +117,9 @@ class _PreviewScreenState extends State<PreviewScreen> {
       listenable: _settings,
       builder: (context, _) {
         final activeLayout = _settings.activeLayout;
+        final isNormalAdjusted = activeLayout == null &&
+            ((_normalZoom - 1.0).abs() > 0.001 ||
+                _normalOffset != Offset.zero);
 
         return Scaffold(
           appBar: AppBar(
@@ -146,7 +153,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
                         borderRadius: BorderRadius.circular(16),
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: Colors.black,
+                            color: isNormalAdjusted ? Colors.white : Colors.black,
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
                               color: theme.colorScheme.outlineVariant,
@@ -156,10 +163,35 @@ class _PreviewScreenState extends State<PreviewScreen> {
                               ? FramedPhotoView(
                                   layout: activeLayout,
                                   photoBytes: widget.imageBytes,
+                                  onTransformChanged: _isPrinting
+                                      ? null
+                                      : (zoom, offset) {
+                                          _settings.setActiveLayout(
+                                            activeLayout.copyWith(
+                                              photoZoom: zoom,
+                                              photoOffsetX: offset.dx,
+                                              photoOffsetY: offset.dy,
+                                            ),
+                                          );
+                                        },
                                 )
-                              : Image.memory(
-                                  widget.imageBytes,
-                                  fit: BoxFit.contain,
+                              : PinchPanPhotoBox(
+                                  zoom: _normalZoom,
+                                  offset: _normalOffset,
+                                  borderRadius: 16,
+                                  onTransformChanged: _isPrinting
+                                      ? null
+                                      : (zoom, offset) {
+                                          setState(() {
+                                            _normalZoom = zoom;
+                                            _normalOffset = offset;
+                                          });
+                                        },
+                                  child: Image.memory(
+                                    widget.imageBytes,
+                                    fit: BoxFit.contain,
+                                    gaplessPlayback: true,
+                                  ),
                                 ),
                         ),
                       ),
@@ -178,18 +210,43 @@ class _PreviewScreenState extends State<PreviewScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (activeLayout != null) ...[
-                        LayoutZoomControls(
-                          zoom: activeLayout.photoZoom,
-                          enabled: !_isPrinting,
-                          onZoomChanged: (zoom) {
+                      Text(
+                        'Drag with 1 finger to move • Pinch with 2 fingers to zoom',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      LayoutZoomControls(
+                        zoom: activeLayout?.photoZoom ?? _normalZoom,
+                        offset: activeLayout?.photoOffset ?? _normalOffset,
+                        enabled: !_isPrinting,
+                        onZoomChanged: (zoom) {
+                          if (activeLayout != null) {
                             _settings.setActiveLayout(
                               activeLayout.copyWith(photoZoom: zoom),
                             );
-                          },
-                        ),
-                        const SizedBox(height: 4),
-                      ],
+                          } else {
+                            setState(() => _normalZoom = zoom);
+                          }
+                        },
+                        onReset: () {
+                          if (activeLayout != null) {
+                            _settings.setActiveLayout(
+                              activeLayout.copyWith(
+                                photoZoom: 1.0,
+                                photoOffsetX: 0.0,
+                                photoOffsetY: 0.0,
+                              ),
+                            );
+                          } else {
+                            setState(() {
+                              _normalZoom = 1.0;
+                              _normalOffset = Offset.zero;
+                            });
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 4),
                       if (!_settings.kioskMode) ...[
                         Wrap(
                           spacing: 10,

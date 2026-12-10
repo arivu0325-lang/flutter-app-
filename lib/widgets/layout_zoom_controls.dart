@@ -3,18 +3,22 @@ import 'package:flutter/material.dart';
 
 import '../services/booth_layout.dart';
 
-/// Shared Zoom In / Zoom Out control bar used on both the Layout Sheet and
-/// Photo Preview screen.
+/// Shared Zoom In / Zoom Out and position-reset control bar used on both the
+/// Layout Sheet and Photo Preview screen.
 class LayoutZoomControls extends StatelessWidget {
   const LayoutZoomControls({
     super.key,
     required this.zoom,
     required this.onZoomChanged,
+    this.offset = Offset.zero,
+    this.onReset,
     this.enabled = true,
   });
 
   final double zoom;
   final ValueChanged<double> onZoomChanged;
+  final Offset offset;
+  final VoidCallback? onReset;
   final bool enabled;
 
   static const double _step = 0.1;
@@ -30,6 +34,9 @@ class LayoutZoomControls extends StatelessWidget {
         enabled && zoom > BoothLayoutConfig.minPhotoZoom + 0.001;
     final canZoomIn =
         enabled && zoom < BoothLayoutConfig.maxPhotoZoom - 0.001;
+    final isZoomModified = (zoom - 1.0).abs() > 0.001;
+    final isMoved = offset.dx.abs() > 0.001 || offset.dy.abs() > 0.001;
+    final canReset = enabled && (isZoomModified || isMoved);
     final percent = (zoom * 100).round();
 
     return Row(
@@ -59,10 +66,16 @@ class LayoutZoomControls extends StatelessWidget {
           icon: const Icon(Icons.zoom_in),
         ),
         TextButton(
-          onPressed: enabled && (zoom - 1.0).abs() > 0.001
-              ? () => onZoomChanged(1.0)
+          onPressed: canReset
+              ? () {
+                  if (onReset != null) {
+                    onReset!();
+                  } else {
+                    onZoomChanged(1.0);
+                  }
+                }
               : null,
-          child: Text('$percent%'),
+          child: Text(isMoved && !isZoomModified ? 'Center' : '$percent%'),
         ),
       ],
     );

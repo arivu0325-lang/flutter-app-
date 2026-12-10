@@ -1,6 +1,6 @@
 import 'dart:collection';
 import 'dart:math' as math;
-import 'dart:ui' show Rect, Size;
+import 'dart:ui' show Offset, Rect, Size;
 
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
@@ -139,10 +139,14 @@ class BoothLayoutConfig {
     this.photoFit = PhotoSlotFit.cover,
     this.cornerRadiusFraction = 0.0,
     this.photoZoom = 1.0,
+    this.photoOffsetX = 0.0,
+    this.photoOffsetY = 0.0,
   });
 
   static const double minPhotoZoom = 0.5;
   static const double maxPhotoZoom = 3.0;
+  static const double minPhotoOffset = -1.0;
+  static const double maxPhotoOffset = 1.0;
 
   final Uint8List imageBytes;
   final int imageWidth;
@@ -155,6 +159,10 @@ class BoothLayoutConfig {
   final PhotoSlotFit photoFit;
   final double cornerRadiusFraction;
   final double photoZoom;
+  final double photoOffsetX;
+  final double photoOffsetY;
+
+  Offset get photoOffset => Offset(photoOffsetX, photoOffsetY);
 
   double get aspectRatio =>
       imageWidth > 0 && imageHeight > 0 ? imageWidth / imageHeight : 1.0;
@@ -171,6 +179,8 @@ class BoothLayoutConfig {
     PhotoSlotFit? photoFit,
     double? cornerRadiusFraction,
     double? photoZoom,
+    double? photoOffsetX,
+    double? photoOffsetY,
   }) {
     return BoothLayoutConfig(
       imageBytes: imageBytes ?? this.imageBytes,
@@ -186,6 +196,10 @@ class BoothLayoutConfig {
           (cornerRadiusFraction ?? this.cornerRadiusFraction).clamp(0.0, 0.2),
       photoZoom:
           (photoZoom ?? this.photoZoom).clamp(minPhotoZoom, maxPhotoZoom),
+      photoOffsetX: (photoOffsetX ?? this.photoOffsetX)
+          .clamp(minPhotoOffset, maxPhotoOffset),
+      photoOffsetY: (photoOffsetY ?? this.photoOffsetY)
+          .clamp(minPhotoOffset, maxPhotoOffset),
     );
   }
 
@@ -200,6 +214,8 @@ class BoothLayoutConfig {
         'photoFit': photoFit.name,
         'cornerRadiusFraction': cornerRadiusFraction,
         'photoZoom': photoZoom,
+        'photoOffsetX': photoOffsetX,
+        'photoOffsetY': photoOffsetY,
       };
 
   static BoothLayoutConfig fromMetadataJson(
@@ -235,6 +251,10 @@ class BoothLayoutConfig {
               .clamp(0.0, 0.2),
       photoZoom: ((json['photoZoom'] as num?)?.toDouble() ?? 1.0)
           .clamp(minPhotoZoom, maxPhotoZoom),
+      photoOffsetX: ((json['photoOffsetX'] as num?)?.toDouble() ?? 0.0)
+          .clamp(minPhotoOffset, maxPhotoOffset),
+      photoOffsetY: ((json['photoOffsetY'] as num?)?.toDouble() ?? 0.0)
+          .clamp(minPhotoOffset, maxPhotoOffset),
     );
   }
 }
@@ -248,16 +268,20 @@ class _ComposeRequest {
     required this.photoFit,
     required this.cornerRadiusFraction,
     required this.photoZoom,
+    required this.photoOffsetX,
+    required this.photoOffsetY,
     required this.maxOutputDimension,
   });
 
   final Uint8List photoBytes;
-  final Uint8List layoutBytes;
+  final Uint8List? layoutBytes;
   final LayoutPlacementMode placementMode;
   final NormalizedRect photoSlot;
   final PhotoSlotFit photoFit;
   final double cornerRadiusFraction;
   final double photoZoom;
+  final double photoOffsetX;
+  final double photoOffsetY;
   final int maxOutputDimension;
 }
 
@@ -341,6 +365,8 @@ class LayoutCompositor {
         photoFit: layout.photoFit,
         cornerRadiusFraction: layout.cornerRadiusFraction,
         photoZoom: layout.photoZoom,
+        photoOffsetX: layout.photoOffsetX,
+        photoOffsetY: layout.photoOffsetY,
         maxOutputDimension: maxOutputDimension,
       ),
     );
@@ -361,6 +387,56 @@ class LayoutCompositor {
         photoFit: layout.photoFit,
         cornerRadiusFraction: layout.cornerRadiusFraction,
         photoZoom: layout.photoZoom,
+        photoOffsetX: layout.photoOffsetX,
+        photoOffsetY: layout.photoOffsetY,
+        maxOutputDimension: maxOutputDimension,
+      ),
+    );
+  }
+
+  /// Renders a normal photo (no layout) with user-adjusted [photoZoom] and
+  /// [photoOffset] onto a clean white print canvas.
+  static Future<Uint8List> composeNormalPhoto({
+    required Uint8List photoBytes,
+    double photoZoom = 1.0,
+    Offset photoOffset = Offset.zero,
+    int maxOutputDimension = 2400,
+  }) {
+    return compute(
+      _composeSync,
+      _ComposeRequest(
+        photoBytes: photoBytes,
+        layoutBytes: null,
+        placementMode: LayoutPlacementMode.onTopOfLayout,
+        photoSlot: NormalizedRect.fullFrame,
+        photoFit: PhotoSlotFit.contain,
+        cornerRadiusFraction: 0.0,
+        photoZoom: photoZoom,
+        photoOffsetX: photoOffset.dx,
+        photoOffsetY: photoOffset.dy,
+        maxOutputDimension: maxOutputDimension,
+      ),
+    );
+  }
+
+  /// Synchronous variant of [composeNormalPhoto] useful in tests.
+  static Uint8List composeNormalPhotoSync({
+    required Uint8List photoBytes,
+    double photoZoom = 1.0,
+    Offset photoOffset = Offset.zero,
+    int maxOutputDimension = 2400,
+  }) {
+    return _composeSync(
+      _ComposeRequest(
+        photoBytes: photoBytes,
+        layoutBytes: null,
+        placementMode: LayoutPlacementMode.onTopOfLayout,
+        photoSlot: NormalizedRect.fullFrame,
+        photoFit: PhotoSlotFit.contain,
+        cornerRadiusFraction: 0.0,
+        photoZoom: photoZoom,
+        photoOffsetX: photoOffset.dx,
+        photoOffsetY: photoOffset.dy,
         maxOutputDimension: maxOutputDimension,
       ),
     );
@@ -371,12 +447,42 @@ class LayoutCompositor {
     if (rawPhoto == null) {
       throw const FormatException('Could not decode captured photo.');
     }
-    final rawLayout = img.decodeImage(req.layoutBytes);
+    final photo = img.bakeOrientation(rawPhoto);
+
+    final layoutBytes = req.layoutBytes;
+    if (layoutBytes == null) {
+      final maxSide = math.max(photo.width, photo.height);
+      final scale = maxSide > req.maxOutputDimension
+          ? req.maxOutputDimension / maxSide
+          : 1.0;
+      final canvasW = math.max(1, (photo.width * scale).round());
+      final canvasH = math.max(1, (photo.height * scale).round());
+
+      final canvas = img.Image(width: canvasW, height: canvasH, numChannels: 4)
+        ..letFillWhite();
+
+      _compositePhotoIntoSlot(
+        canvas: canvas,
+        photo: photo,
+        slotX: 0,
+        slotY: 0,
+        slotW: canvasW,
+        slotH: canvasH,
+        fit: req.photoFit,
+        cornerRadiusFraction: req.cornerRadiusFraction,
+        photoZoom: req.photoZoom,
+        photoOffsetX: req.photoOffsetX,
+        photoOffsetY: req.photoOffsetY,
+      );
+
+      return Uint8List.fromList(img.encodeJpg(canvas, quality: 95));
+    }
+
+    final rawLayout = img.decodeImage(layoutBytes);
     if (rawLayout == null) {
       throw const FormatException('Could not decode layout image.');
     }
 
-    final photo = img.bakeOrientation(rawPhoto);
     final layoutOriented = img.bakeOrientation(rawLayout);
 
     // Cap canvas size for crisp printing without excessive memory use.
@@ -409,23 +515,18 @@ class LayoutCompositor {
     final slotW = math.max(1, (slot.width * canvasW).round());
     final slotH = math.max(1, (slot.height * canvasH).round());
 
-    final renderedPhoto = _renderPhotoForSlot(
+    _compositePhotoIntoSlot(
+      canvas: canvas,
       photo: photo,
+      slotX: slotX,
+      slotY: slotY,
       slotW: slotW,
       slotH: slotH,
       fit: req.photoFit,
       cornerRadiusFraction: req.cornerRadiusFraction,
       photoZoom: req.photoZoom,
-    );
-
-    final drawX = slotX + ((slotW - renderedPhoto.width) ~/ 2);
-    final drawY = slotY + ((slotH - renderedPhoto.height) ~/ 2);
-
-    img.compositeImage(
-      canvas,
-      renderedPhoto,
-      dstX: drawX,
-      dstY: drawY,
+      photoOffsetX: req.photoOffsetX,
+      photoOffsetY: req.photoOffsetY,
     );
 
     if (req.placementMode == LayoutPlacementMode.behindLayout) {
@@ -440,18 +541,32 @@ class LayoutCompositor {
     return Uint8List.fromList(img.encodeJpg(canvas, quality: 95));
   }
 
-  static img.Image _renderPhotoForSlot({
+  static void _compositePhotoIntoSlot({
+    required img.Image canvas,
     required img.Image photo,
+    required int slotX,
+    required int slotY,
     required int slotW,
     required int slotH,
     required PhotoSlotFit fit,
     required double cornerRadiusFraction,
     required double photoZoom,
+    required double photoOffsetX,
+    required double photoOffsetY,
   }) {
     final clampedZoom = photoZoom.clamp(
       BoothLayoutConfig.minPhotoZoom,
       BoothLayoutConfig.maxPhotoZoom,
     );
+    final clampedOffsetX = photoOffsetX.clamp(
+      BoothLayoutConfig.minPhotoOffset,
+      BoothLayoutConfig.maxPhotoOffset,
+    );
+    final clampedOffsetY = photoOffsetY.clamp(
+      BoothLayoutConfig.minPhotoOffset,
+      BoothLayoutConfig.maxPhotoOffset,
+    );
+
     final baseScale = fit == PhotoSlotFit.cover
         ? math.max(slotW / photo.width, slotH / photo.height)
         : math.min(slotW / photo.width, slotH / photo.height);
@@ -466,36 +581,57 @@ class LayoutCompositor {
       interpolation: img.Interpolation.linear,
     );
 
-    final cropX = math.max(0, (resized.width - slotW) ~/ 2);
-    final cropY = math.max(0, (resized.height - slotH) ~/ 2);
-    final cropW = math.min(slotW, resized.width - cropX);
-    final cropH = math.min(slotH, resized.height - cropY);
-    final fitted = (cropX == 0 &&
-            cropY == 0 &&
-            cropW == resized.width &&
-            cropH == resized.height)
+    final rgba = resized.numChannels == 4
         ? resized
-        : img.copyCrop(
-            resized,
-            x: cropX,
-            y: cropY,
-            width: cropW,
-            height: cropH,
-          );
-
-    final rgba = fitted.numChannels == 4
-        ? fitted
-        : fitted.convert(numChannels: 4);
+        : resized.convert(numChannels: 4);
 
     if (cornerRadiusFraction > 0) {
       final radius =
-          math.min(rgba.width, rgba.height) * cornerRadiusFraction.clamp(0.0, 0.2);
+          math.min(slotW, slotH) * cornerRadiusFraction.clamp(0.0, 0.2);
       if (radius >= 1.0) {
         _applyRoundedCorners(rgba, radius);
       }
     }
 
-    return rgba;
+    // Position relative to the slot top-left, matching Transform.translate + Transform.scale.
+    final relX = ((slotW - rgba.width) / 2).round() +
+        (clampedOffsetX * slotW).round();
+    final relY = ((slotH - rgba.height) / 2).round() +
+        (clampedOffsetY * slotH).round();
+
+    final visibleLeft = math.max(0, relX);
+    final visibleTop = math.max(0, relY);
+    final visibleRight = math.min(slotW, relX + rgba.width);
+    final visibleBottom = math.min(slotH, relY + rgba.height);
+
+    if (visibleRight <= visibleLeft || visibleBottom <= visibleTop) {
+      return;
+    }
+
+    final srcX = visibleLeft - relX;
+    final srcY = visibleTop - relY;
+    final cropW = visibleRight - visibleLeft;
+    final cropH = visibleBottom - visibleTop;
+
+    final clipped = (srcX == 0 &&
+            srcY == 0 &&
+            cropW == rgba.width &&
+            cropH == rgba.height)
+        ? rgba
+        : img.copyCrop(
+            rgba,
+            x: srcX,
+            y: srcY,
+            width: cropW,
+            height: cropH,
+          );
+
+    img.compositeImage(
+      canvas,
+      clipped,
+      dstX: slotX + visibleLeft,
+      dstY: slotY + visibleTop,
+    );
   }
 
   static void _applyRoundedCorners(img.Image image, double radius) {

@@ -6,6 +6,7 @@ import 'package:face_print_booth/services/booth_settings.dart';
 import 'package:face_print_booth/services/dev_logger.dart';
 import 'package:face_print_booth/services/photo_printer.dart';
 import 'package:face_print_booth/widgets/framed_photo_view.dart';
+import 'package:face_print_booth/widgets/layout_zoom_controls.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -141,15 +142,76 @@ void main() {
       expect(slotEdge.g, greaterThan(100));
       expect(slotEdge.r, lessThan(50));
     });
+
+    test('shifts photo position inside layout slot using photoOffset', () {
+      final cardBytes = _createOpaqueCardPng();
+      final photoBytes = _createRedPhotoJpg();
+      // Zoomed out to 0.5x (41x41 inside 80x82 slot) and moved right (+0.25).
+      final layout = LayoutCompositor.analyzeLayout(cardBytes).copyWith(
+        photoZoom: 0.5,
+        photoOffsetX: 0.25,
+      );
+
+      final resultBytes = LayoutCompositor.composeSync(
+        photoBytes: photoBytes,
+        layout: layout,
+      );
+      final composed = img.decodeImage(resultBytes);
+      expect(composed, isNotNull);
+
+      // Shifted right: x=70 is now covered by the red photo, while x=25 is teal.
+      final shiftedRight = composed!.getPixel(70, 50);
+      expect(shiftedRight.r, greaterThan(180));
+      expect(shiftedRight.g, lessThan(80));
+
+      final leftUncovered = composed.getPixel(25, 50);
+      expect(leftUncovered.g, greaterThan(100));
+      expect(leftUncovered.r, lessThan(50));
+    });
+
+    test('composites normal photo with zoom and offset onto white canvas', () {
+      final photoBytes = _createRedPhotoJpg(); // 80x80
+      final resultBytes = LayoutCompositor.composeNormalPhotoSync(
+        photoBytes: photoBytes,
+        photoZoom: 0.5,
+        photoOffset: const Offset(0.25, 0.0),
+      );
+      final composed = img.decodeImage(resultBytes);
+      expect(composed, isNotNull);
+      expect(composed!.width, 80);
+      expect(composed.height, 80);
+
+      // Right side (60, 40) has shifted red photo; left edge (5, 40) is white canvas.
+      final shiftedRed = composed.getPixel(60, 40);
+      expect(shiftedRed.r, greaterThan(180));
+      expect(shiftedRed.g, lessThan(80));
+
+      final whiteCanvas = composed.getPixel(5, 40);
+      expect(whiteCanvas.r, greaterThan(230));
+      expect(whiteCanvas.g, greaterThan(230));
+      expect(whiteCanvas.b, greaterThan(230));
+    });
   });
 
-  group('PhotoPrinter with layout', () {
+  group('PhotoPrinter with layout and normal transform', () {
     test('buildPhotoPdf embeds composited photo when layout is provided', () async {
       final layout = LayoutCompositor.analyzeLayout(_createTransparentFramePng());
       final pdfBytes = await PhotoPrinter.buildPhotoPdf(
         _createRedPhotoJpg(),
         format: PrintPaperSize.photo4x6.format,
         layout: layout,
+      );
+
+      expect(pdfBytes, isNotEmpty);
+      expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
+    });
+
+    test('buildPhotoPdf embeds transformed normal photo when zoomed/moved', () async {
+      final pdfBytes = await PhotoPrinter.buildPhotoPdf(
+        _createRedPhotoJpg(),
+        format: PrintPaperSize.photo4x6.format,
+        photoZoom: 1.5,
+        photoOffset: const Offset(0.1, -0.1),
       );
 
       expect(pdfBytes, isNotEmpty);
@@ -215,12 +277,83 @@ void main() {
       expect(settings.activeLayout!.photoZoom, closeTo(1.0, 0.001));
       expect(find.text('100%'), findsOneWidget);
 
+      // 1-finger drag moves the taken photo inside the layout.
+      final photoSlotBox = find.byType(PinchPanPhotoBox);
+      await tester.drag(photoSlotBox, const Offset(30, -20));
+      await tester.pumpAndSettle();
+      expect(settings.activeLayout!.photoOffsetX, greaterThan(0.0));
+      expect(settings.activeLayout!.photoOffsetY, lessThan(0.0));
+      expect(find.text('Center'), findsOneWidget);
+
+      // 2-finger pinch zooms the taken photo inside the layout.
+      final center = tester.getCenter(photoSlotBox);
+      final p1 = await tester.startGesture(center - const Offset(15, 0));
+      final p2 = await tester.startGesture(center + const Offset(15, 0));
+      await tester.pump();
+      await p1.moveBy(const Offset(-25, 0));
+      await p2.moveBy(const Offset(25, 0));
+      await tester.pump();
+      await p1.up();
+      await p2.up();
+      await tester.pumpAndSettle();
+      expect(settings.activeLayout!.photoZoom, greaterThan(1.1));
+
       // Clear layout returns to plain photo.
       await tester.tap(find.byTooltip('Remove Layout'));
       await tester.pumpAndSettle();
 
       expect(settings.hasActiveLayout, isFalse);
       expect(find.text('Layout: None (Plain photo)'), findsOneWidget);
+    });
+
+    testWidgets(
+        'supports 1-finger move and 2-finger pinch zoom in normal photo mode',
+        (WidgetTester tester) async {
+      final settings = BoothSettings();
+      final logger = DevLogger();
+      final photoBytes = _createRedPhotoJpg();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PreviewScreen(
+            imageBytes: photoBytes,
+            settings: settings,
+            logger: logger,
+          ),
+        ),
+      );
+
+      final photoBox = find.byType(PinchPanPhotoBox);
+      expect(photoBox, findsOneWidget);
+      expect(find.text('100%'), findsOneWidget);
+
+      // 1-finger drag moves normal photo and reveals Center reset button.
+      await tester.drag(photoBox, const Offset(20, 10));
+      await tester.pumpAndSettle();
+      expect(find.text('Center'), findsOneWidget);
+
+      // 2-finger pinch zooms normal photo.
+      final center = tester.getCenter(photoBox);
+      final g1 = await tester.startGesture(center - const Offset(10, 0));
+      final g2 = await tester.startGesture(center + const Offset(10, 0));
+      await tester.pump();
+      await g1.moveBy(const Offset(-15, 0));
+      await g2.moveBy(const Offset(15, 0));
+      await tester.pump();
+      await g1.up();
+      await g2.up();
+      await tester.pumpAndSettle();
+      expect(find.text('100%'), findsNothing);
+      expect(find.text('Center'), findsNothing);
+
+      // Reset returns to 100%.
+      final resetFinder = find.descendant(
+        of: find.byType(LayoutZoomControls),
+        matching: find.byType(TextButton),
+      );
+      await tester.tap(resetFinder);
+      await tester.pumpAndSettle();
+      expect(find.text('100%'), findsOneWidget);
     });
   });
 }

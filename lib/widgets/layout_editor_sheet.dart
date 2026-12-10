@@ -224,7 +224,18 @@ class _LayoutEditorSheetState extends State<LayoutEditorSheet> {
                       ),
                     ),
                     // Always show the sample placeholder in layout setup (not the live photo).
-                    child: FramedPhotoView(layout: layout),
+                    child: FramedPhotoView(
+                      layout: layout,
+                      onTransformChanged: (zoom, offset) {
+                        widget.settings.setActiveLayout(
+                          layout.copyWith(
+                            photoZoom: zoom,
+                            photoOffsetX: offset.dx,
+                            photoOffsetY: offset.dy,
+                          ),
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -253,9 +264,19 @@ class _LayoutEditorSheetState extends State<LayoutEditorSheet> {
                     Text('Photo Zoom', style: theme.textTheme.titleSmall),
                     LayoutZoomControls(
                       zoom: layout.photoZoom,
+                      offset: layout.photoOffset,
                       onZoomChanged: (zoom) {
                         widget.settings.setActiveLayout(
                           layout.copyWith(photoZoom: zoom),
+                        );
+                      },
+                      onReset: () {
+                        widget.settings.setActiveLayout(
+                          layout.copyWith(
+                            photoZoom: 1.0,
+                            photoOffsetX: 0.0,
+                            photoOffsetY: 0.0,
+                          ),
                         );
                       },
                     ),
