@@ -543,58 +543,129 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
     return ListenableBuilder(
       listenable: _countdown,
       builder: (context, _) {
-        return Column(
-          children: [
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Center(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(20),
-                    child: AspectRatio(
-                      aspectRatio: displayAspectRatio,
-                      child: Stack(
-                        fit: StackFit.expand,
+        final theme = Theme.of(context);
+        final screenSize = MediaQuery.of(context).size;
+        final isHorizontal = screenSize.width >= screenSize.height;
+
+        final previewPane = Padding(
+          padding: const EdgeInsets.all(16),
+          child: Center(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: AspectRatio(
+                aspectRatio: displayAspectRatio,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    CameraPreview(controller),
+                    if (_settings.showFaceOverlay)
+                      CustomPaint(
+                        painter: FaceOverlayPainter(
+                          faceBoxes: _faceBoxes,
+                          imageSize: _streamImageSize,
+                          isFrontCamera:
+                              isFrontCamera && _settings.mirrorFrontOverlay,
+                          isCountingDown: _countdown.isCountingDown,
+                        ),
+                      ),
+                    Positioned(
+                      top: 16,
+                      left: 16,
+                      right: 16,
+                      child: Center(
+                        child: _StatusBanner(countdown: _countdown),
+                      ),
+                    ),
+                    if (_countdown.isCountingDown)
+                      Center(
+                        child: _CountdownBadge(
+                          seconds: _countdown.secondsRemaining,
+                        ),
+                      ),
+                    if (_countdown.status == BoothStatus.capturing)
+                      Container(
+                        color: Colors.black54,
+                        child: const Center(
+                          child: CircularProgressIndicator(),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final pauseButton = OutlinedButton.icon(
+          onPressed: _countdown.status == BoothStatus.capturing
+              ? null
+              : _countdown.togglePause,
+          icon: Icon(
+            _countdown.isPaused ? Icons.play_arrow : Icons.pause,
+          ),
+          label: Text(
+            _countdown.isPaused ? 'Resume Auto' : 'Pause Auto',
+          ),
+          style: isHorizontal
+              ? OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                )
+              : null,
+        );
+
+        final captureButton = FilledButton.icon(
+          onPressed: _countdown.status == BoothStatus.capturing
+              ? null
+              : () {
+                  _logger.info('Capture', 'Manual capture triggered');
+                  _countdown.beginManualCapture();
+                  _captureAndNavigate();
+                },
+          icon: const Icon(Icons.camera_alt),
+          label: const Text('Capture Now'),
+          style: isHorizontal
+              ? FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 18),
+                )
+              : null,
+        );
+
+        if (isHorizontal) {
+          return Row(
+            children: [
+              Expanded(child: previewPane),
+              if (!_settings.kioskMode)
+                Container(
+                  width: 220,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest
+                        .withValues(alpha: 0.35),
+                    border: Border(
+                      left: BorderSide(color: theme.colorScheme.outlineVariant),
+                    ),
+                  ),
+                  child: Center(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          CameraPreview(controller),
-                          if (_settings.showFaceOverlay)
-                            CustomPaint(
-                              painter: FaceOverlayPainter(
-                                faceBoxes: _faceBoxes,
-                                imageSize: _streamImageSize,
-                                isFrontCamera:
-                                    isFrontCamera && _settings.mirrorFrontOverlay,
-                                isCountingDown: _countdown.isCountingDown,
-                              ),
-                            ),
-                          Positioned(
-                            top: 16,
-                            left: 16,
-                            right: 16,
-                            child: Center(
-                              child: _StatusBanner(countdown: _countdown),
-                            ),
-                          ),
-                          if (_countdown.isCountingDown)
-                            Center(
-                              child: _CountdownBadge(
-                                seconds: _countdown.secondsRemaining,
-                              ),
-                            ),
-                          if (_countdown.status == BoothStatus.capturing)
-                            Container(
-                              color: Colors.black54,
-                              child: const Center(
-                                child: CircularProgressIndicator(),
-                              ),
-                            ),
+                          captureButton,
+                          const SizedBox(height: 12),
+                          pauseButton,
                         ],
                       ),
                     ),
                   ),
                 ),
-              ),
-            ),
+            ],
+          );
+        }
+
+        return Column(
+          children: [
+            Expanded(child: previewPane),
             if (!_settings.kioskMode)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
@@ -603,28 +674,8 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
                   runSpacing: 8,
                   alignment: WrapAlignment.center,
                   children: [
-                    OutlinedButton.icon(
-                      onPressed: _countdown.status == BoothStatus.capturing
-                          ? null
-                          : _countdown.togglePause,
-                      icon: Icon(
-                        _countdown.isPaused ? Icons.play_arrow : Icons.pause,
-                      ),
-                      label: Text(
-                        _countdown.isPaused ? 'Resume Auto' : 'Pause Auto',
-                      ),
-                    ),
-                    FilledButton.icon(
-                      onPressed: _countdown.status == BoothStatus.capturing
-                          ? null
-                          : () {
-                              _logger.info('Capture', 'Manual capture triggered');
-                              _countdown.beginManualCapture();
-                              _captureAndNavigate();
-                            },
-                      icon: const Icon(Icons.camera_alt),
-                      label: const Text('Capture Now'),
-                    ),
+                    pauseButton,
+                    captureButton,
                   ],
                 ),
               ),

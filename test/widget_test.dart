@@ -31,5 +31,10 @@ void main() {
     expect(find.text('Print Photo'), findsOneWidget);
     expect(find.text('Retake'), findsOneWidget);
     expect(find.text('4 x 6 in'), findsOneWidget);
+
+    // Default test surface (800x600) is horizontal, placing preview and controls side by side.
+    final previewRect = tester.getRect(find.byType(Image));
+    final printRect = tester.getRect(find.text('Print Photo'));
+    expect(printRect.left, greaterThan(previewRect.right));
   });
 }
