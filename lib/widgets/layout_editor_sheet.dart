@@ -211,8 +211,6 @@ class _LayoutEditorSheetState extends State<LayoutEditorSheet> {
 
   Widget _buildEditorBody(BuildContext context, BoothLayoutConfig layout) {
     final theme = Theme.of(context);
-    final screenSize = MediaQuery.of(context).size;
-    final isHorizontal = screenSize.width >= screenSize.height;
 
     final previewSection = Column(
       children: [
@@ -228,7 +226,7 @@ class _LayoutEditorSheetState extends State<LayoutEditorSheet> {
         ),
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
             child: Center(
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
@@ -259,33 +257,12 @@ class _LayoutEditorSheetState extends State<LayoutEditorSheet> {
 
     final controlsContent = _buildControlsContent(context, layout);
 
-    if (isHorizontal) {
-      return Row(
-        children: [
-          Expanded(child: previewSection),
-          Container(
-            width: 312,
-            height: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest
-                  .withValues(alpha: 0.4),
-              border: Border(
-                left: BorderSide(color: theme.colorScheme.outlineVariant),
-              ),
-            ),
-            child: SingleChildScrollView(child: controlsContent),
-          ),
-        ],
-      );
-    }
-
     return Column(
       children: [
         Expanded(child: previewSection),
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
           decoration: BoxDecoration(
             color: theme.colorScheme.surfaceContainerHighest
                 .withValues(alpha: 0.4),
@@ -294,7 +271,7 @@ class _LayoutEditorSheetState extends State<LayoutEditorSheet> {
             ),
           ),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 210),
+            constraints: const BoxConstraints(maxHeight: 230),
             child: SingleChildScrollView(child: controlsContent),
           ),
         ),
@@ -306,7 +283,6 @@ class _LayoutEditorSheetState extends State<LayoutEditorSheet> {
     BuildContext context,
     BoothLayoutConfig layout,
   ) {
-    final theme = Theme.of(context);
     final nextFit = layout.photoFit == PhotoSlotFit.cover
         ? PhotoSlotFit.contain
         : PhotoSlotFit.cover;
@@ -318,7 +294,6 @@ class _LayoutEditorSheetState extends State<LayoutEditorSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Photo Zoom', style: theme.textTheme.titleSmall),
         LayoutZoomControls(
           zoom: layout.photoZoom,
           onZoomChanged: (zoom) {
@@ -336,12 +311,11 @@ class _LayoutEditorSheetState extends State<LayoutEditorSheet> {
             );
           },
         ),
-        const SizedBox(height: 8),
-        Text('Photo Place', style: theme.textTheme.titleSmall),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         Wrap(
           spacing: 8,
           runSpacing: 6,
+          alignment: WrapAlignment.center,
           children: [
             if (layout.detectedCutout != null)
               ActionChip(
@@ -406,7 +380,6 @@ class _LayoutEditorSheetState extends State<LayoutEditorSheet> {
             ),
           ],
         ),
-        const SizedBox(height: 8),
         Row(
           children: [
             const Text('Corners'),
@@ -429,7 +402,6 @@ class _LayoutEditorSheetState extends State<LayoutEditorSheet> {
             Text('${(layout.cornerRadiusFraction * 100).round()}%'),
           ],
         ),
-        const SizedBox(height: 8),
         FilledButton.tonalIcon(
           onPressed: _isLoading ? null : _pickLayout,
           icon: _isLoading

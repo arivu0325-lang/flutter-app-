@@ -109,43 +109,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
     }
   }
 
-  Widget _buildPaperSizeSelector({bool expanded = false}) {
-    if (expanded) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.description_outlined, size: 18),
-              SizedBox(width: 8),
-              Text('Paper size'),
-            ],
-          ),
-          const SizedBox(height: 6),
-          DropdownButton<PrintPaperSize>(
-            isExpanded: true,
-            value: _selectedPaperSize,
-            onChanged: _isPrinting
-                ? null
-                : (size) {
-                    if (size != null) {
-                      setState(() => _selectedPaperSize = size);
-                    }
-                  },
-            items: PrintPaperSize.values
-                .map(
-                  (size) => DropdownMenuItem(
-                    value: size,
-                    child: Text(size.label),
-                  ),
-                )
-                .toList(),
-          ),
-        ],
-      );
-    }
-
+  Widget _buildPaperSizeSelector() {
     return Wrap(
       alignment: WrapAlignment.center,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -176,71 +140,9 @@ class _PreviewScreenState extends State<PreviewScreen> {
     );
   }
 
-  Widget _buildLayoutControls(BoothLayoutConfig? activeLayout,
-      {bool vertical = false}) {
+  Widget _buildLayoutControls(BoothLayoutConfig? activeLayout) {
     if (_settings.kioskMode) {
       return const SizedBox.shrink();
-    }
-
-    if (vertical) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.dashboard_customize_outlined, size: 18),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  activeLayout != null
-                      ? 'Layout: ${activeLayout.name}'
-                      : 'Layout: None (Plain photo)',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (activeLayout != null)
-                IconButton(
-                  tooltip: 'Remove Layout',
-                  onPressed:
-                      _isPrinting ? null : () => _settings.clearActiveLayout(),
-                  icon: const Icon(Icons.close, size: 18),
-                ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          OutlinedButton.icon(
-            onPressed: _isPrinting ? null : _openLayoutSheet,
-            icon: const Icon(Icons.photo_library_outlined, size: 18),
-            label: Text(
-              activeLayout != null
-                  ? 'Adjust Place / Layout'
-                  : 'Choose from Gallery',
-            ),
-          ),
-          if (activeLayout != null) ...[
-            const SizedBox(height: 8),
-            LayoutZoomControls(
-              zoom: activeLayout.photoZoom,
-              enabled: !_isPrinting,
-              onZoomChanged: (zoom) {
-                _settings.setActiveLayout(
-                  activeLayout.copyWith(photoZoom: zoom),
-                );
-              },
-              onReset: () {
-                _settings.setActiveLayout(
-                  activeLayout.copyWith(
-                    photoZoom: 1.0,
-                    photoOffsetX: 0.0,
-                    photoOffsetY: 0.0,
-                  ),
-                );
-              },
-            ),
-          ],
-        ],
-      );
     }
 
     return Column(
@@ -301,71 +203,14 @@ class _PreviewScreenState extends State<PreviewScreen> {
     );
   }
 
-  Widget _buildPrintButton() {
-    return FilledButton.icon(
-      onPressed: _isPrinting ? null : _handlePrint,
-      icon: _isPrinting
-          ? const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : const Icon(Icons.print),
-      label: Text(_isPrinting ? 'Opening Printer...' : 'Print Photo'),
-      style: FilledButton.styleFrom(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-      ),
-    );
-  }
-
-  Widget _buildRetakeButton() {
-    return OutlinedButton.icon(
-      onPressed: _isPrinting ? null : () => Navigator.of(context).pop(),
-      icon: const Icon(Icons.refresh),
-      label: const Text('Retake'),
-      style: OutlinedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final screenSize = MediaQuery.of(context).size;
-    final isHorizontal = screenSize.width >= screenSize.height;
 
     return ListenableBuilder(
       listenable: _settings,
       builder: (context, _) {
         final activeLayout = _settings.activeLayout;
-
-        final photoPreview = Padding(
-          padding: const EdgeInsets.all(16),
-          child: Center(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Colors.black,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: theme.colorScheme.outlineVariant,
-                  ),
-                ),
-                child: activeLayout != null
-                    ? FramedPhotoView(
-                        layout: activeLayout,
-                        photoBytes: widget.imageBytes,
-                      )
-                    : Image.memory(
-                        widget.imageBytes,
-                        fit: BoxFit.contain,
-                      ),
-              ),
-            ),
-          ),
-        );
 
         return Scaffold(
           appBar: AppBar(
@@ -389,84 +234,101 @@ class _PreviewScreenState extends State<PreviewScreen> {
             ],
           ),
           body: SafeArea(
-            child: isHorizontal
-                ? Row(
-                    children: [
-                      Expanded(child: photoPreview),
-                      Container(
-                        width: 280,
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.surfaceContainerHighest
-                              .withValues(alpha: 0.45),
-                          border: Border(
-                            left: BorderSide(
+            child: Column(
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Center(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(16),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Colors.black,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
                               color: theme.colorScheme.outlineVariant,
                             ),
                           ),
-                        ),
-                        child: Center(
-                          child: SingleChildScrollView(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (!_settings.kioskMode) ...[
-                                  _buildLayoutControls(
-                                    activeLayout,
-                                    vertical: true,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  const Divider(height: 1),
-                                  const SizedBox(height: 16),
-                                ],
-                                _buildPaperSizeSelector(expanded: true),
-                                const SizedBox(height: 20),
-                                _buildPrintButton(),
-                                const SizedBox(height: 12),
-                                _buildRetakeButton(),
-                              ],
-                            ),
-                          ),
+                          child: activeLayout != null
+                              ? FramedPhotoView(
+                                  layout: activeLayout,
+                                  photoBytes: widget.imageBytes,
+                                )
+                              : Image.memory(
+                                  widget.imageBytes,
+                                  fit: BoxFit.contain,
+                                ),
                         ),
                       ),
-                    ],
-                  )
-                : Column(
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest
+                        .withValues(alpha: 0.45),
+                    border: Border(
+                      top: BorderSide(color: theme.colorScheme.outlineVariant),
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Expanded(child: photoPreview),
-                      Container(
-                        padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.surfaceContainerHighest
-                              .withValues(alpha: 0.45),
-                          border: Border(
-                            top: BorderSide(
-                              color: theme.colorScheme.outlineVariant,
+                      if (!_settings.kioskMode) ...[
+                        _buildLayoutControls(activeLayout),
+                        const SizedBox(height: 8),
+                      ],
+                      _buildPaperSizeSelector(),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: _isPrinting
+                                  ? null
+                                  : () => Navigator.of(context).pop(),
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('Retake'),
+                              style: OutlinedButton.styleFrom(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 16),
+                              ),
                             ),
                           ),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (!_settings.kioskMode) ...[
-                              _buildLayoutControls(activeLayout),
-                              const SizedBox(height: 8),
-                            ],
-                            _buildPaperSizeSelector(),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(child: _buildRetakeButton()),
-                                const SizedBox(width: 16),
-                                Expanded(flex: 2, child: _buildPrintButton()),
-                              ],
+                          const SizedBox(width: 16),
+                          Expanded(
+                            flex: 2,
+                            child: FilledButton.icon(
+                              onPressed: _isPrinting ? null : _handlePrint,
+                              icon: _isPrinting
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.print),
+                              label: Text(
+                                _isPrinting
+                                    ? 'Opening Printer...'
+                                    : 'Print Photo',
+                              ),
+                              style: FilledButton.styleFrom(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 16),
+                              ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
+                ),
+              ],
+            ),
           ),
         );
       },

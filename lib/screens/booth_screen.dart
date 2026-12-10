@@ -574,10 +574,6 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
     return ListenableBuilder(
       listenable: _countdown,
       builder: (context, _) {
-        final theme = Theme.of(context);
-        final screenSize = MediaQuery.of(context).size;
-        final isHorizontal = screenSize.width >= screenSize.height;
-
         final previewPane = Padding(
           padding: const EdgeInsets.all(16),
           child: Center(
@@ -674,14 +670,6 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
                 : Icons.photo_library_outlined,
           ),
           label: Text(_settings.hasActiveLayout ? 'Layout Active' : 'Layout'),
-          style: isHorizontal
-              ? OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 16,
-                  ),
-                )
-              : null,
         );
 
         final pauseButton = OutlinedButton.icon(
@@ -694,14 +682,6 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
           label: Text(
             _countdown.isPaused ? 'Resume Auto' : 'Pause Auto',
           ),
-          style: isHorizontal
-              ? OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 16,
-                  ),
-                )
-              : null,
         );
 
         final captureButton = FilledButton.icon(
@@ -714,50 +694,7 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
                 },
           icon: const Icon(Icons.camera_alt),
           label: const Text('Capture Now'),
-          style: isHorizontal
-              ? FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 18,
-                  ),
-                )
-              : null,
         );
-
-        if (isHorizontal) {
-          return Row(
-            children: [
-              Expanded(child: previewPane),
-              if (!_settings.kioskMode)
-                Container(
-                  width: 232,
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest
-                        .withValues(alpha: 0.35),
-                    border: Border(
-                      left: BorderSide(color: theme.colorScheme.outlineVariant),
-                    ),
-                  ),
-                  child: Center(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          captureButton,
-                          const SizedBox(height: 12),
-                          pauseButton,
-                          const SizedBox(height: 12),
-                          layoutButton,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          );
-        }
 
         return Column(
           children: [
