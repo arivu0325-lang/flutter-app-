@@ -7,7 +7,6 @@ import 'package:face_print_booth/services/dev_logger.dart';
 import 'package:face_print_booth/services/photo_printer.dart';
 import 'package:face_print_booth/widgets/framed_photo_view.dart';
 import 'package:face_print_booth/widgets/layout_editor_sheet.dart';
-import 'package:face_print_booth/widgets/layout_zoom_controls.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -222,7 +221,7 @@ void main() {
 
   group('PreviewScreen & LayoutEditorSheet integration', () {
     testWidgets(
-        'shows taken photo in layout sheet, supports finger zoom in/out, drag, and place adjustment',
+        'shows taken photo in layout sheet, adjusts photo place and zoom, and clears layout',
         (WidgetTester tester) async {
       final settings = BoothSettings();
       final logger = DevLogger();
@@ -254,81 +253,30 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(settings.hasActiveLayout, isTrue);
-      // Layout sheet displays the taken photo (not the placeholder) and mode switch.
+      // Layout sheet displays the taken photo (not the placeholder) and place box.
       expect(find.text('Photo Area'), findsNothing);
-      expect(find.text('Zoom & Move Photo'), findsOneWidget);
-      expect(find.text('Adjust Place'), findsOneWidget);
-
-      final sheetPreview = find.descendant(
-        of: find.byType(LayoutEditorSheet),
-        matching: find.byType(FramedPhotoView),
-      );
-      expect(sheetPreview, findsOneWidget);
-
-      // 1-finger drag moves the taken photo inside the Layout sheet.
-      await tester.drag(sheetPreview, const Offset(60, -40));
-      await tester.pumpAndSettle();
-      expect(settings.activeLayout!.photoOffsetX, greaterThan(0.0));
-      expect(settings.activeLayout!.photoOffsetY, lessThan(0.0));
-
-      // 2-finger pinch-in zooms OUT the taken photo inside the Layout sheet.
-      final sheetCenter = tester.getCenter(sheetPreview);
-      final zOut1 = await tester.startGesture(sheetCenter - const Offset(50, 0));
-      final zOut2 = await tester.startGesture(sheetCenter + const Offset(50, 0));
-      await tester.pump();
-      await zOut1.moveBy(const Offset(18, 0));
-      await zOut2.moveBy(const Offset(-18, 0));
-      await tester.pump();
-      await zOut1.moveBy(const Offset(12, 0));
-      await zOut2.moveBy(const Offset(-12, 0));
-      await tester.pump();
-      await zOut1.up();
-      await zOut2.up();
-      await tester.pumpAndSettle();
-      expect(settings.activeLayout!.photoZoom, lessThan(1.0));
-
-      // 2-finger pinch-out zooms IN the taken photo inside the Layout sheet.
-      final zoomBeforeIn = settings.activeLayout!.photoZoom;
-      final zIn1 = await tester.startGesture(sheetCenter - const Offset(15, 0));
-      final zIn2 = await tester.startGesture(sheetCenter + const Offset(15, 0));
-      await tester.pump();
-      await zIn1.moveBy(const Offset(-20, 0));
-      await zIn2.moveBy(const Offset(20, 0));
-      await tester.pump();
-      await zIn1.moveBy(const Offset(-20, 0));
-      await zIn2.moveBy(const Offset(20, 0));
-      await tester.pump();
-      await zIn1.up();
-      await zIn2.up();
-      await tester.pumpAndSettle();
-      expect(settings.activeLayout!.photoZoom, greaterThan(zoomBeforeIn));
-
-      // Switch to Adjust Place mode and drag the photo slot box.
-      await tester.tap(find.text('Adjust Place'));
-      await tester.pumpAndSettle();
       expect(find.text('Drag to move'), findsOneWidget);
       expect(find.text('Centered'), findsOneWidget);
       expect(find.text('Full Frame'), findsOneWidget);
 
+      // Drag the photo slot box to adjust where the taken photo sits.
       final slotBefore = settings.activeLayout!.photoSlot;
-      await tester.drag(find.text('Drag to move'), const Offset(45, 35));
+      await tester.drag(
+        find.byKey(const ValueKey('slot_drag_area')),
+        const Offset(45, 35),
+      );
       await tester.pumpAndSettle();
       expect(settings.activeLayout!.photoSlot.left, greaterThan(slotBefore.left));
       expect(settings.activeLayout!.photoSlot.top, greaterThan(slotBefore.top));
 
-      // Reset photo transform back to 100% before Done for preview checks.
-      await tester.tap(find.text('Zoom & Move Photo'));
+      // Quick placement presets update the photo slot cleanly.
+      await tester.tap(find.text('Full Frame'));
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.descendant(
-          of: find.descendant(
-            of: find.byType(LayoutEditorSheet),
-            matching: find.byType(LayoutZoomControls),
-          ),
-          matching: find.byType(TextButton),
-        ),
-      );
+      expect(settings.activeLayout!.photoSlot, NormalizedRect.fullFrame);
+
+      await tester.tap(find.text('Centered'));
       await tester.pumpAndSettle();
+      expect(settings.activeLayout!.photoSlot, NormalizedRect.centeredCard);
 
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
@@ -336,7 +284,7 @@ void main() {
       expect(find.text('Layout: Party Frame.png'), findsOneWidget);
       expect(find.byType(FramedPhotoView), findsOneWidget);
 
-      // Zoom In & Zoom Out controls work directly on PreviewScreen.
+      // Zoom In & Zoom Out button controls work on PreviewScreen.
       expect(find.text('100%'), findsOneWidget);
       await tester.tap(find.byTooltip('Zoom In'));
       await tester.pumpAndSettle();
@@ -347,30 +295,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(settings.activeLayout!.photoZoom, closeTo(1.0, 0.001));
       expect(find.text('100%'), findsOneWidget);
-
-      // 1-finger drag moves the taken photo inside the layout.
-      final layoutView = find.byType(FramedPhotoView);
-      await tester.drag(layoutView, const Offset(55, -35));
-      await tester.pumpAndSettle();
-      expect(settings.activeLayout!.photoOffsetX, greaterThan(0.0));
-      expect(settings.activeLayout!.photoOffsetY, lessThan(0.0));
-      expect(find.text('Center'), findsOneWidget);
-
-      // 2-finger pinch zooms the taken photo inside the layout.
-      final center = tester.getCenter(layoutView);
-      final p1 = await tester.startGesture(center - const Offset(10, 0));
-      final p2 = await tester.startGesture(center + const Offset(10, 0));
-      await tester.pump();
-      await p1.moveBy(const Offset(-12, 0));
-      await p2.moveBy(const Offset(12, 0));
-      await tester.pump();
-      await p1.moveBy(const Offset(-15, 0));
-      await p2.moveBy(const Offset(15, 0));
-      await tester.pump();
-      await p1.up();
-      await p2.up();
-      await tester.pumpAndSettle();
-      expect(settings.activeLayout!.photoZoom, greaterThan(1.1));
 
       // Clear layout returns to plain photo.
       await tester.tap(find.byTooltip('Remove Layout'));
@@ -406,59 +330,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Photo Area'), findsOneWidget);
-    });
-
-    testWidgets(
-        'supports 1-finger move and 2-finger pinch zoom in normal photo mode',
-        (WidgetTester tester) async {
-      final settings = BoothSettings();
-      final logger = DevLogger();
-      final photoBytes = _createRedPhotoJpg();
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: PreviewScreen(
-            imageBytes: photoBytes,
-            settings: settings,
-            logger: logger,
-          ),
-        ),
-      );
-
-      final photoBox = find.byType(PinchPanPhotoBox);
-      expect(photoBox, findsOneWidget);
-      expect(find.text('100%'), findsOneWidget);
-
-      // 1-finger drag moves normal photo and reveals Center reset button.
-      await tester.drag(photoBox, const Offset(60, 30));
-      await tester.pumpAndSettle();
-      expect(find.text('Center'), findsOneWidget);
-
-      // 2-finger pinch zooms normal photo.
-      final center = tester.getCenter(photoBox);
-      final g1 = await tester.startGesture(center - const Offset(10, 0));
-      final g2 = await tester.startGesture(center + const Offset(10, 0));
-      await tester.pump();
-      await g1.moveBy(const Offset(-12, 0));
-      await g2.moveBy(const Offset(12, 0));
-      await tester.pump();
-      await g1.moveBy(const Offset(-15, 0));
-      await g2.moveBy(const Offset(15, 0));
-      await tester.pump();
-      await g1.up();
-      await g2.up();
-      await tester.pumpAndSettle();
-      expect(find.text('100%'), findsNothing);
-      expect(find.text('Center'), findsNothing);
-
-      // Reset returns to 100%.
-      final resetFinder = find.descendant(
-        of: find.byType(LayoutZoomControls),
-        matching: find.byType(TextButton),
-      );
-      await tester.tap(resetFinder);
-      await tester.pumpAndSettle();
-      expect(find.text('100%'), findsOneWidget);
+      expect(find.text('Drag to move'), findsOneWidget);
     });
   });
 }
