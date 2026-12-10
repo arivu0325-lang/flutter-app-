@@ -278,20 +278,23 @@ void main() {
       expect(find.text('100%'), findsOneWidget);
 
       // 1-finger drag moves the taken photo inside the layout.
-      final photoSlotBox = find.byType(PinchPanPhotoBox);
-      await tester.drag(photoSlotBox, const Offset(30, -20));
+      final layoutView = find.byType(FramedPhotoView);
+      await tester.drag(layoutView, const Offset(30, -20));
       await tester.pumpAndSettle();
       expect(settings.activeLayout!.photoOffsetX, greaterThan(0.0));
       expect(settings.activeLayout!.photoOffsetY, lessThan(0.0));
       expect(find.text('Center'), findsOneWidget);
 
       // 2-finger pinch zooms the taken photo inside the layout.
-      final center = tester.getCenter(photoSlotBox);
-      final p1 = await tester.startGesture(center - const Offset(15, 0));
-      final p2 = await tester.startGesture(center + const Offset(15, 0));
+      final center = tester.getCenter(layoutView);
+      final p1 = await tester.startGesture(center - const Offset(10, 0));
+      final p2 = await tester.startGesture(center + const Offset(10, 0));
       await tester.pump();
-      await p1.moveBy(const Offset(-25, 0));
-      await p2.moveBy(const Offset(25, 0));
+      await p1.moveBy(const Offset(-12, 0));
+      await p2.moveBy(const Offset(12, 0));
+      await tester.pump();
+      await p1.moveBy(const Offset(-15, 0));
+      await p2.moveBy(const Offset(15, 0));
       await tester.pump();
       await p1.up();
       await p2.up();
@@ -336,6 +339,9 @@ void main() {
       final center = tester.getCenter(photoBox);
       final g1 = await tester.startGesture(center - const Offset(10, 0));
       final g2 = await tester.startGesture(center + const Offset(10, 0));
+      await tester.pump();
+      await g1.moveBy(const Offset(-12, 0));
+      await g2.moveBy(const Offset(12, 0));
       await tester.pump();
       await g1.moveBy(const Offset(-15, 0));
       await g2.moveBy(const Offset(15, 0));
