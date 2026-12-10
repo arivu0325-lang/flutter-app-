@@ -11,8 +11,9 @@ import '../widgets/framed_photo_view.dart';
 import '../widgets/layout_editor_sheet.dart';
 import '../widgets/layout_zoom_controls.dart';
 
-/// Displays the captured photo (placed inside the active gallery layout when
-/// selected) and lets the user adjust place/zoom, select paper size, print, or retake.
+/// Displays the captured photo on a full print-paper preview canvas (matching
+/// the selected paper ratio and active layout) with a slim top bar and slim
+/// bottom bar that work in both Portrait and Landscape orientations.
 class PreviewScreen extends StatefulWidget {
   const PreviewScreen({
     super.key,
@@ -109,97 +110,160 @@ class _PreviewScreenState extends State<PreviewScreen> {
     }
   }
 
-  Widget _buildPaperSizeSelector() {
-    return Wrap(
-      alignment: WrapAlignment.center,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 8,
-      runSpacing: 4,
-      children: [
-        const Icon(Icons.description_outlined, size: 18),
-        const Text('Paper size:'),
-        DropdownButton<PrintPaperSize>(
-          value: _selectedPaperSize,
-          onChanged: _isPrinting
-              ? null
-              : (size) {
-                  if (size != null) {
-                    setState(() => _selectedPaperSize = size);
-                  }
-                },
-          items: PrintPaperSize.values
-              .map(
-                (size) => DropdownMenuItem(
-                  value: size,
-                  child: Text(size.label),
-                ),
-              )
-              .toList(),
-        ),
-      ],
-    );
+  double _paperAspectRatio(BoothLayoutConfig? activeLayout) {
+    final baseFormat = (activeLayout != null && activeLayout.aspectRatio > 1.05)
+        ? _selectedPaperSize.format.landscape
+        : _selectedPaperSize.format;
+    if (baseFormat.height <= 0) return 4 / 6;
+    return baseFormat.width / baseFormat.height;
   }
 
-  Widget _buildLayoutControls(BoothLayoutConfig? activeLayout) {
-    if (_settings.kioskMode) {
-      return const SizedBox.shrink();
-    }
+  Widget _buildBottomBar(
+    BuildContext context,
+    BoothLayoutConfig? activeLayout,
+  ) {
+    final theme = Theme.of(context);
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (activeLayout != null) ...[
-          LayoutZoomControls(
-            zoom: activeLayout.photoZoom,
-            enabled: !_isPrinting,
-            onZoomChanged: (zoom) {
-              _settings.setActiveLayout(
-                activeLayout.copyWith(photoZoom: zoom),
-              );
-            },
-            onReset: () {
-              _settings.setActiveLayout(
-                activeLayout.copyWith(
-                  photoZoom: 1.0,
-                  photoOffsetX: 0.0,
-                  photoOffsetY: 0.0,
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 4),
-        ],
-        Wrap(
-          spacing: 10,
-          runSpacing: 8,
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            const Icon(Icons.dashboard_customize_outlined, size: 18),
-            Text(
-              activeLayout != null
-                  ? 'Layout: ${activeLayout.name}'
-                  : 'Layout: None (Plain photo)',
-            ),
-            OutlinedButton.icon(
-              onPressed: _isPrinting ? null : _openLayoutSheet,
-              icon: const Icon(Icons.photo_library_outlined, size: 18),
-              label: Text(
-                activeLayout != null
-                    ? 'Adjust Place / Layout'
-                    : 'Choose from Gallery',
-              ),
-            ),
-            if (activeLayout != null)
-              IconButton(
-                tooltip: 'Remove Layout',
-                onPressed:
-                    _isPrinting ? null : () => _settings.clearActiveLayout(),
-                icon: const Icon(Icons.close, size: 18),
-              ),
-          ],
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
+        border: Border(
+          top: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
-      ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!_settings.kioskMode && activeLayout != null) ...[
+            Row(
+              children: [
+                const Icon(Icons.dashboard_customize_outlined, size: 16),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    'Layout: ${activeLayout.name}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                TextButton.icon(
+                  onPressed: _isPrinting ? null : _openLayoutSheet,
+                  icon: const Icon(Icons.tune, size: 16),
+                  label: const Text('Adjust Place'),
+                ),
+                IconButton(
+                  tooltip: 'Remove Layout',
+                  visualDensity: VisualDensity.compact,
+                  onPressed:
+                      _isPrinting ? null : () => _settings.clearActiveLayout(),
+                  icon: const Icon(Icons.close, size: 18),
+                ),
+              ],
+            ),
+            LayoutZoomControls(
+              zoom: activeLayout.photoZoom,
+              enabled: !_isPrinting,
+              onZoomChanged: (zoom) {
+                _settings.setActiveLayout(
+                  activeLayout.copyWith(photoZoom: zoom),
+                );
+              },
+              onReset: () {
+                _settings.setActiveLayout(
+                  activeLayout.copyWith(
+                    photoZoom: 1.0,
+                    photoOffsetX: 0.0,
+                    photoOffsetY: 0.0,
+                  ),
+                );
+              },
+            ),
+          ],
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Wrap(
+                spacing: 10,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (!_settings.kioskMode && activeLayout == null) ...[
+                    Text(
+                      'Layout: None (Plain photo)',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _isPrinting ? null : _openLayoutSheet,
+                      icon: const Icon(Icons.photo_library_outlined, size: 18),
+                      label: const Text('Choose from Gallery'),
+                    ),
+                  ],
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.description_outlined, size: 18),
+                      const SizedBox(width: 6),
+                      DropdownButton<PrintPaperSize>(
+                        isDense: true,
+                        value: _selectedPaperSize,
+                        onChanged: _isPrinting
+                            ? null
+                            : (size) {
+                                if (size != null) {
+                                  setState(() => _selectedPaperSize = size);
+                                }
+                              },
+                        items: PrintPaperSize.values
+                            .map(
+                              (size) => DropdownMenuItem(
+                                value: size,
+                                child: Text(size.label),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed:
+                        _isPrinting ? null : () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: const Text('Retake'),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton.icon(
+                    onPressed: _isPrinting ? null : _handlePrint,
+                    icon: _isPrinting
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.print, size: 18),
+                    label: Text(
+                      _isPrinting ? 'Opening Printer...' : 'Print Photo',
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -211,9 +275,11 @@ class _PreviewScreenState extends State<PreviewScreen> {
       listenable: _settings,
       builder: (context, _) {
         final activeLayout = _settings.activeLayout;
+        final paperRatio = _paperAspectRatio(activeLayout);
 
         return Scaffold(
           appBar: AppBar(
+            toolbarHeight: 48,
             title: const Text('Photo Preview'),
             leading: IconButton(
               icon: const Icon(Icons.arrow_back),
@@ -228,8 +294,9 @@ class _PreviewScreenState extends State<PreviewScreen> {
                     activeLayout != null
                         ? Icons.dashboard_customize
                         : Icons.photo_library_outlined,
+                    size: 18,
                   ),
-                  label: Text(activeLayout != null ? 'Change Layout' : 'Layout'),
+                  label: Text(activeLayout != null ? 'Edit Layout' : 'Layout'),
                 ),
             ],
           ),
@@ -237,96 +304,51 @@ class _PreviewScreenState extends State<PreviewScreen> {
             child: Column(
               children: [
                 Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
+                  child: Container(
+                    width: double.infinity,
+                    color: theme.colorScheme.surfaceContainerLowest,
+                    padding: const EdgeInsets.all(14),
                     child: Center(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(16),
+                      child: AspectRatio(
+                        aspectRatio: paperRatio,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: Colors.black,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: theme.colorScheme.outlineVariant,
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(4),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Colors.black38,
+                                blurRadius: 14,
+                                offset: Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: CustomPaint(
+                              painter: _DashedBorderPainter(),
+                              child: Padding(
+                                padding: const EdgeInsets.all(4),
+                                child: Center(
+                                  child: activeLayout != null
+                                      ? FramedPhotoView(
+                                          layout: activeLayout,
+                                          photoBytes: widget.imageBytes,
+                                        )
+                                      : Image.memory(
+                                          widget.imageBytes,
+                                          fit: BoxFit.contain,
+                                        ),
+                                ),
+                              ),
                             ),
                           ),
-                          child: activeLayout != null
-                              ? FramedPhotoView(
-                                  layout: activeLayout,
-                                  photoBytes: widget.imageBytes,
-                                )
-                              : Image.memory(
-                                  widget.imageBytes,
-                                  fit: BoxFit.contain,
-                                ),
                         ),
                       ),
                     ),
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest
-                        .withValues(alpha: 0.45),
-                    border: Border(
-                      top: BorderSide(color: theme.colorScheme.outlineVariant),
-                    ),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (!_settings.kioskMode) ...[
-                        _buildLayoutControls(activeLayout),
-                        const SizedBox(height: 8),
-                      ],
-                      _buildPaperSizeSelector(),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: _isPrinting
-                                  ? null
-                                  : () => Navigator.of(context).pop(),
-                              icon: const Icon(Icons.refresh),
-                              label: const Text('Retake'),
-                              style: OutlinedButton.styleFrom(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 16),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            flex: 2,
-                            child: FilledButton.icon(
-                              onPressed: _isPrinting ? null : _handlePrint,
-                              icon: _isPrinting
-                                  ? const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(Icons.print),
-                              label: Text(
-                                _isPrinting
-                                    ? 'Opening Printer...'
-                                    : 'Print Photo',
-                              ),
-                              style: FilledButton.styleFrom(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 16),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
+                _buildBottomBar(context, activeLayout),
               ],
             ),
           ),
@@ -334,4 +356,43 @@ class _PreviewScreenState extends State<PreviewScreen> {
       },
     );
   }
+}
+
+class _DashedBorderPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Colors.black26
+      ..strokeWidth = 1.0
+      ..style = PaintingStyle.stroke;
+
+    const dash = 4.0;
+    const gap = 3.0;
+
+    void drawDashedLine(Offset start, Offset end) {
+      final total = (end - start).distance;
+      if (total <= 0) return;
+      final dir = (end - start) / total;
+      var dist = 0.0;
+      while (dist < total) {
+        final next = (dist + dash).clamp(0.0, total);
+        canvas.drawLine(start + dir * dist, start + dir * next, paint);
+        dist += dash + gap;
+      }
+    }
+
+    drawDashedLine(Offset.zero, Offset(size.width, 0));
+    drawDashedLine(
+      Offset(size.width, 0),
+      Offset(size.width, size.height),
+    );
+    drawDashedLine(
+      Offset(size.width, size.height),
+      Offset(0, size.height),
+    );
+    drawDashedLine(Offset(0, size.height), Offset.zero);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
