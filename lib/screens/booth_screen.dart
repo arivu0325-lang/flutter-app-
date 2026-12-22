@@ -70,6 +70,7 @@ class _BoothScreenState extends State<BoothScreen> with WidgetsBindingObserver {
     );
     _logger.info('App', 'BoothScreen initialized');
     unawaited(_settings.loadPersistedLayout());
+    unawaited(_settings.loadPersistedPrinter());
     _initialize();
   }
 

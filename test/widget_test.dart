@@ -37,4 +37,23 @@ void main() {
     final printRect = tester.getRect(find.text('Print Photo'));
     expect(printRect.top, greaterThan(previewRect.bottom));
   });
+
+  testWidgets('Print Photo prompts Admin Panel selection when no printer set',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PreviewScreen(imageBytes: _samplePngBytes),
+      ),
+    );
+
+    await tester.tap(find.text('Print Photo'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'No printer selected. Open Admin Panel -> Printing to choose a printer.',
+      ),
+      findsOneWidget,
+    );
+  });
 }

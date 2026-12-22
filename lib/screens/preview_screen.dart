@@ -72,6 +72,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
     try {
       final printed = await PhotoPrinter.printPhoto(
         widget.imageBytes,
+        printer: _settings.selectedPrinter,
         paperSize: _selectedPaperSize,
         layout: activeLayout,
       );
@@ -79,19 +80,28 @@ class _PreviewScreenState extends State<PreviewScreen> {
         _logger.recordPrintCompleted();
         _logger.info(
           'Printer',
-          'Photo sent to printer (${_selectedPaperSize.label})',
+          'Photo sent directly to printer (${_selectedPaperSize.label})',
         );
       } else {
-        _logger.warn('Printer', 'Print job cancelled by user');
+        _logger.warn('Printer', 'Print job was not completed by printer');
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             printed
-                ? 'Sent photo to printer.'
+                ? 'Sent photo directly to printer.'
                 : 'Print job was cancelled.',
           ),
+        ),
+      );
+    } on NoPrinterSelectedException catch (error) {
+      _logger.warn('Printer', error.message);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Theme.of(context).colorScheme.error,
+          content: Text(error.message),
         ),
       );
     } catch (error) {

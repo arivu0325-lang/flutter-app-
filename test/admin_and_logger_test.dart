@@ -5,6 +5,7 @@ import 'package:face_print_booth/services/photo_printer.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:printing/printing.dart';
 
 void main() {
   group('DevLogger', () {
@@ -66,6 +67,17 @@ void main() {
       settings.setDefaultPaperSize(PrintPaperSize.a4);
       expect(settings.defaultPaperSize, PrintPaperSize.a4);
 
+      const printer = Printer(url: 'ipp://printer.local', name: 'Canon SELPHY');
+      settings.setSelectedPrinter(printer, persist: false);
+      expect(settings.selectedPrinter?.name, 'Canon SELPHY');
+      expect(settings.hasSelectedPrinter, isTrue);
+
+      settings.clearSelectedPrinter(persist: false);
+      expect(settings.selectedPrinter, isNull);
+      expect(settings.hasSelectedPrinter, isFalse);
+
+      settings.setSelectedPrinter(printer, persist: false);
+
       expect(settings.setAdminPin('12'), isFalse);
       expect(settings.verifyPin('1234'), isTrue);
       expect(settings.setAdminPin('9876'), isTrue);
@@ -74,6 +86,7 @@ void main() {
       settings.resetToDefaults();
       expect(settings.countdownSeconds, 5);
       expect(settings.defaultPaperSize, PrintPaperSize.photo4x6);
+      expect(settings.selectedPrinter, isNull);
       expect(settings.verifyPin('9876'), isTrue);
     });
   });
@@ -103,6 +116,44 @@ void main() {
 
       expect(find.text('Sample log line'), findsOneWidget);
       expect(find.text('[Test]'), findsOneWidget);
+    });
+
+    testWidgets('AdminScreen displays printer controls and clears printer',
+        (WidgetTester tester) async {
+      final settings = BoothSettings()
+        ..setSelectedPrinter(
+          const Printer(url: 'ipp://booth.local', name: 'Canon SELPHY'),
+          persist: false,
+        );
+      final logger = DevLogger();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdminScreen(
+            settings: settings,
+            logger: logger,
+          ),
+        ),
+      );
+
+      await tester.scrollUntilVisible(
+        find.text('Clear Printer'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+
+      expect(find.text('Default Printer: Canon SELPHY'), findsOneWidget);
+      expect(find.text('Change Printer'), findsOneWidget);
+      expect(find.text('Print Setup Dialog'), findsOneWidget);
+      expect(find.text('Test Print'), findsOneWidget);
+      expect(find.text('Clear Printer'), findsOneWidget);
+
+      await tester.tap(find.text('Clear Printer'));
+      await tester.pumpAndSettle();
+
+      expect(settings.selectedPrinter, isNull);
+      expect(find.text('Default Printer: None selected'), findsOneWidget);
+      expect(find.text('Select Printer'), findsOneWidget);
     });
 
     testWidgets('showAdminPinDialog validates PIN before unlocking',

@@ -28,4 +28,26 @@ void main() {
     final header = String.fromCharCodes(pdfBytes.take(5));
     expect(header, '%PDF-');
   });
+
+  test('buildTestPagePdf produces valid PDF bytes', () async {
+    final pdfBytes = await PhotoPrinter.buildTestPagePdf(
+      format: PrintPaperSize.photo4x6.format,
+      printerName: 'Booth Printer',
+    );
+
+    expect(pdfBytes, isNotEmpty);
+    final header = String.fromCharCodes(pdfBytes.take(5));
+    expect(header, '%PDF-');
+  });
+
+  test('printPhoto throws NoPrinterSelectedException when printer is null',
+      () async {
+    await expectLater(
+      PhotoPrinter.printPhoto(
+        _samplePngBytes,
+        paperSize: PrintPaperSize.photo4x6,
+      ),
+      throwsA(isA<NoPrinterSelectedException>()),
+    );
+  });
 }

@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:printing/printing.dart';
 
 import 'booth_layout.dart';
 import 'layout_picker_service.dart';
 import 'photo_printer.dart';
+import 'printer_prefs_service.dart';
 
 /// Runtime-configurable booth and developer settings managed via the Admin Panel.
 class BoothSettings extends ChangeNotifier {
@@ -32,6 +34,8 @@ class BoothSettings extends ChangeNotifier {
   bool _verboseDetectionLogs = false;
   BoothLayoutConfig? _activeLayout;
   bool _layoutLoaded = false;
+  Printer? _selectedPrinter;
+  bool _printerLoaded = false;
 
   String get eventTitle => _eventTitle;
   int get countdownSeconds => _countdownSeconds;
@@ -47,6 +51,8 @@ class BoothSettings extends ChangeNotifier {
   bool get verboseDetectionLogs => _verboseDetectionLogs;
   BoothLayoutConfig? get activeLayout => _activeLayout;
   bool get hasActiveLayout => _activeLayout != null;
+  Printer? get selectedPrinter => _selectedPrinter;
+  bool get hasSelectedPrinter => _selectedPrinter != null;
 
   void setEventTitle(String value) {
     final trimmed = value.trim();
@@ -155,6 +161,30 @@ class BoothSettings extends ChangeNotifier {
     }
   }
 
+  /// Sets or clears the default direct-print printer (persisted by default).
+  void setSelectedPrinter(Printer? printer, {bool persist = true}) {
+    _selectedPrinter = printer;
+    _printerLoaded = true;
+    notifyListeners();
+    if (persist) {
+      unawaited(PrinterPrefsService.savePrinter(printer));
+    }
+  }
+
+  void clearSelectedPrinter({bool persist = true}) =>
+      setSelectedPrinter(null, persist: persist);
+
+  /// Loads any previously saved printer once at app startup.
+  Future<void> loadPersistedPrinter() async {
+    if (_printerLoaded) return;
+    _printerLoaded = true;
+    final saved = await PrinterPrefsService.loadSavedPrinter();
+    if (saved != null && _selectedPrinter == null) {
+      _selectedPrinter = saved;
+      notifyListeners();
+    }
+  }
+
   /// Restores all booth settings to factory defaults (keeps current PIN unless [resetPin] is true).
   void resetToDefaults({bool resetPin = false}) {
     _eventTitle = 'Face Print Booth';
@@ -169,6 +199,8 @@ class BoothSettings extends ChangeNotifier {
     _verboseDetectionLogs = false;
     _activeLayout = null;
     unawaited(LayoutPickerService.saveLayout(null));
+    _selectedPrinter = null;
+    unawaited(PrinterPrefsService.savePrinter(null));
     if (resetPin) {
       _adminPin = '1234';
     }

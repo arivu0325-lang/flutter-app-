@@ -188,6 +188,7 @@ class _AdminPanelTab extends StatefulWidget {
 
 class _AdminPanelTabState extends State<_AdminPanelTab> {
   late final TextEditingController _titleController;
+  bool _isPrinterBusy = false;
 
   @override
   void initState() {
@@ -208,6 +209,88 @@ class _AdminPanelTabState extends State<_AdminPanelTab> {
     if (Platform.isMacOS) return 'macOS';
     if (Platform.isWindows) return 'Windows';
     return Platform.operatingSystem;
+  }
+
+  Future<void> _pickDefaultPrinter(BuildContext anchorContext) async {
+    if (_isPrinterBusy) return;
+    setState(() => _isPrinterBusy = true);
+    Rect? bounds;
+    final renderObject = anchorContext.findRenderObject();
+    if (renderObject is RenderBox && renderObject.hasSize) {
+      bounds = renderObject.localToGlobal(Offset.zero) & renderObject.size;
+    }
+
+    try {
+      final picked = await PhotoPrinter.pickPrinter(
+        anchorContext,
+        bounds: bounds,
+      );
+      if (!mounted) return;
+      if (picked != null) {
+        widget.settings.setSelectedPrinter(picked);
+        widget.logger.info('Admin', 'Default printer set to ${picked.name}');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Selected printer: ${picked.name}')),
+        );
+      } else {
+        widget.logger.info('Admin', 'Printer selection closed with no change');
+      }
+    } catch (error) {
+      widget.logger.error('Admin', 'Printer picker failed', details: '$error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Theme.of(context).colorScheme.error,
+          content: Text('Could not open printer picker: $error'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isPrinterBusy = false);
+      }
+    }
+  }
+
+  Future<void> _runTestPrint({bool openSystemDialog = false}) async {
+    if (_isPrinterBusy) return;
+    setState(() => _isPrinterBusy = true);
+    try {
+      final printed = await PhotoPrinter.printTestPage(
+        printer: widget.settings.selectedPrinter,
+        paperSize: widget.settings.defaultPaperSize,
+        openSystemDialog: openSystemDialog,
+      );
+      if (!mounted) return;
+      if (printed) {
+        widget.logger.recordPrintCompleted();
+        widget.logger.info(
+          'Printer',
+          openSystemDialog
+              ? 'Admin print setup dialog completed'
+              : 'Admin direct test print sent',
+        );
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            printed ? 'Test page sent to printer.' : 'Print cancelled.',
+          ),
+        ),
+      );
+    } catch (error) {
+      widget.logger.error('Printer', 'Admin test print failed', details: '$error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Theme.of(context).colorScheme.error,
+          content: Text('Failed to print test page: $error'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isPrinterBusy = false);
+      }
+    }
   }
 
   Future<void> _changePinDialog() async {
@@ -495,6 +578,67 @@ class _AdminPanelTabState extends State<_AdminPanelTab> {
                               )
                               .toList(),
                         ),
+                      ],
+                    ),
+                    const Divider(height: 24),
+                    Text(
+                      'Default Printer: ${s.selectedPrinter?.name ?? 'None selected'}',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      s.selectedPrinter != null
+                          ? [
+                              if (s.selectedPrinter!.model != null &&
+                                  s.selectedPrinter!.model!.isNotEmpty)
+                                s.selectedPrinter!.model!,
+                              'Photos print directly without opening a popup.',
+                            ].join(' · ')
+                          : 'Choose a printer here so Print Photo prints directly without opening a popup after taking a photo.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      children: [
+                        Builder(
+                          builder: (buttonContext) => FilledButton.icon(
+                            onPressed: _isPrinterBusy
+                                ? null
+                                : () => _pickDefaultPrinter(buttonContext),
+                            icon: const Icon(Icons.print_outlined),
+                            label: Text(
+                              s.selectedPrinter == null
+                                  ? 'Select Printer'
+                                  : 'Change Printer',
+                            ),
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _isPrinterBusy
+                              ? null
+                              : () => _runTestPrint(openSystemDialog: true),
+                          icon: const Icon(Icons.tune),
+                          label: const Text('Print Setup Dialog'),
+                        ),
+                        if (s.selectedPrinter != null)
+                          OutlinedButton.icon(
+                            onPressed: _isPrinterBusy ? null : _runTestPrint,
+                            icon: const Icon(Icons.check_circle_outline),
+                            label: const Text('Test Print'),
+                          ),
+                        if (s.selectedPrinter != null)
+                          OutlinedButton.icon(
+                            onPressed: _isPrinterBusy
+                                ? null
+                                : () {
+                                    s.clearSelectedPrinter();
+                                    log.info('Admin', 'Cleared default printer');
+                                  },
+                            icon: const Icon(Icons.delete_outline),
+                            label: const Text('Clear Printer'),
+                          ),
                       ],
                     ),
                   ],
