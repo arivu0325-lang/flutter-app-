@@ -136,11 +136,17 @@ void main() {
         ),
       );
 
+      final listScrollable = find.descendant(
+        of: find.byType(ListView),
+        matching: find.byType(Scrollable),
+      );
       await tester.scrollUntilVisible(
         find.text('Clear Printer'),
-        200,
-        scrollable: find.byType(Scrollable).first,
+        300,
+        scrollable: listScrollable,
       );
+      await tester.ensureVisible(find.text('Clear Printer'));
+      await tester.pumpAndSettle();
 
       expect(find.text('Default Printer: Canon SELPHY'), findsOneWidget);
       expect(find.text('Change Printer'), findsOneWidget);
