@@ -120,6 +120,9 @@ void main() {
 
     testWidgets('AdminScreen displays printer controls and clears printer',
         (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 2000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
       final settings = BoothSettings()
         ..setSelectedPrinter(
           const Printer(url: 'ipp://booth.local', name: 'Canon SELPHY'),
@@ -135,17 +138,6 @@ void main() {
           ),
         ),
       );
-
-      final listScrollable = find.descendant(
-        of: find.byType(ListView),
-        matching: find.byType(Scrollable),
-      );
-      await tester.scrollUntilVisible(
-        find.text('Clear Printer'),
-        300,
-        scrollable: listScrollable,
-      );
-      await tester.ensureVisible(find.text('Clear Printer'));
       await tester.pumpAndSettle();
 
       expect(find.text('Default Printer: Canon SELPHY'), findsOneWidget);
